@@ -87,6 +87,122 @@ const int ML_PWM  = 5;
 const int MR_CTRL = 2;
 const int MR_PWM  = 6;
 
+// HC-SR04 Ultrasonic Sensor Pins
+const int TRIG_PIN = 12;
+const int ECHO_PIN = 13;
+
+// Fuzzy Distance Universe & Safety Threshold
+const float STOP_DISTANCE_CM = 20.0f;   // Mandatory safety stop at <= 20 cm
+const float MAX_DISTANCE_CM  = 200.0f;  // 2-meter sensing universe
+
+// Non-blocking Timers (>= 65 ms strictly satisfies HC-SR04 60 ms echo settling spec)
+const unsigned long PING_INTERVAL_MS = 65;
+unsigned long lastPingTime = 0;
+
+// HC-SR04 Raw & 3-Sample Rolling Median Filter
+float         distWindow[3]     = {200.0f, 200.0f, 200.0f};
+int           distIdx           = 0;
+unsigned long lastRawEchoUs     = 0;
+float         lastRawDistCm     = 200.0f;
+float         currentDistanceCm = 200.0f;
+
+// Fuzzy Inference State
+float lastMuNear       = 0.0f;
+float lastMuMedium     = 0.0f;
+float lastMuFar        = 1.0f;
+float lastSpeedPercent = 100.0f;
+int   lastFuzzyPwm     = 255;
+
+// =========================================================================================
+// FUZZY LOGIC CONTROLLER (Triangular Membership Functions + Weighted-Average Defuzzification)
+// =========================================================================================
+
+float trimf(float x, float a, float b, float c) {
+  if (x <= a || x >= c) return 0.0f;
+  if (x == b) return 1.0f;
+  if (x > a && x < b) return (x - a) / (b - a);
+  return (c - x) / (c - b);
+}
+
+float trimfLeft(float x, float b, float c) {
+  if (x <= b) return 1.0f;
+  if (x >= c) return 0.0f;
+  return (c - x) / (c - b);
+}
+
+float trimfRight(float x, float a, float b) {
+  if (x <= a) return 0.0f;
+  if (x >= b) return 1.0f;
+  return (x - a) / (b - a);
+}
+
+int computeFuzzySpeed(float distCm) {
+  float d = constrain(distCm, 0.0f, MAX_DISTANCE_CM);
+
+  // 1. Fuzzification: Near(0,0,60), Medium(40,100,160), Far(140,200,200)
+  lastMuNear   = trimfLeft(d, 0.0f, 60.0f);
+  lastMuMedium = trimf(d, 40.0f, 100.0f, 160.0f);
+  lastMuFar    = trimfRight(d, 140.0f, 200.0f);
+
+  // Mandatory safety stop at <= 20 cm
+  if (distCm <= STOP_DISTANCE_CM) {
+    lastSpeedPercent = 0.0f;
+    lastFuzzyPwm     = 0;
+    return 0;
+  }
+
+  // 2. Defuzzification (Weighted Average)
+  // Consequents: Slow=30% (above 4WD gearbox stall floor), Medium=65%, Fast=100%
+  float num = (lastMuNear * 30.0f) + (lastMuMedium * 65.0f) + (lastMuFar * 100.0f);
+  float den = lastMuNear + lastMuMedium + lastMuFar;
+  lastSpeedPercent = (den > 0.0001f) ? (num / den) : 0.0f;
+
+  lastFuzzyPwm = constrain((int)round((lastSpeedPercent / 100.0f) * 255.0f), 0, 255);
+  return lastFuzzyPwm;
+}
+
+// =========================================================================================
+// HC-SR04 ULTRASONIC SENSOR ACQUISITION (TRIG=12, ECHO=13)
+// =========================================================================================
+
+float measureDistanceRaw() {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(3);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  unsigned long duration = pulseIn(ECHO_PIN, HIGH, 25000); // 25 ms timeout (~4.2 m)
+  lastRawEchoUs = duration;
+
+  if (duration == 0 || duration < 80) {
+    lastRawDistCm = MAX_DISTANCE_CM;
+    return MAX_DISTANCE_CM;
+  }
+
+  float dist = (duration * 0.0343f) / 2.0f;
+  if (dist < 2.0f || dist > MAX_DISTANCE_CM) {
+    lastRawDistCm = MAX_DISTANCE_CM;
+    return MAX_DISTANCE_CM;
+  }
+  lastRawDistCm = dist;
+  return dist;
+}
+
+float median3(float a, float b, float c) {
+  if (a > b) { float t = a; a = b; b = t; }
+  if (b > c) { float t = b; b = c; c = t; }
+  if (a > b) { float t = a; a = b; b = t; }
+  return b;
+}
+
+float updateFilteredDistance() {
+  distWindow[distIdx] = measureDistanceRaw();
+  distIdx = (distIdx + 1) % 3;
+  currentDistanceCm = median3(distWindow[0], distWindow[1], distWindow[2]);
+  return currentDistanceCm;
+}
+
 void driveMotors(bool leftFwd, int leftPwm8, bool rightFwd, int rightPwm8) {
   leftPwm8  = constrain(leftPwm8,  0, 255);
   rightPwm8 = constrain(rightPwm8, 0, 255);
