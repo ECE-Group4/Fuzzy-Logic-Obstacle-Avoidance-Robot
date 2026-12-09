@@ -15,18 +15,25 @@ Unlike crisp bang-bang control (*"if distance < 20 cm, stop; else full speed"*),
 ├── docs/
 │   ├── LAB_REPORT.md                                           # Complete practical lab report
 │   ├── SYSTEM_BLOCK_DIAGRAM.md                                 # Block diagram and control pipeline
-│   └── WIRING_AND_SCHEMATICS.md                                # Circuit diagrams and pinout tables
+│   ├── VERIFICATION_REPORT.md                                  # Live hardware & parity verification report
+│   └── WIRING_AND_SCHEMATICS.md                                # Circuit diagrams, L298N & KS0489 pinouts
 ├── firmware/
 │   ├── include/
 │   │   └── FuzzyLogicController.h                              # C++ Fuzzy Logic Controller class
 │   ├── fuzzy_obstacle_avoidance_arduino_uno/
 │   │   └── fuzzy_obstacle_avoidance_arduino_uno.ino            # Arduino Uno autonomous FLC firmware
-│   └── fuzzy_obstacle_avoidance_arduino_keyes_bt/
-│       └── fuzzy_obstacle_avoidance_arduino_keyes_bt.ino       # Arduino Uno + Keyes Bluetooth firmware
+│   ├── fuzzy_obstacle_avoidance_arduino_keyes_bt/
+│   │   └── fuzzy_obstacle_avoidance_arduino_keyes_bt.ino       # Arduino Uno + L298N Keyes Bluetooth firmware
+│   ├── keyes_robot_bluetooth_fuzzy/
+│   │   └── keyes_robot_bluetooth_fuzzy.ino                     # Keyestudio KS0489 (PCA9685 0x47) + BT + FLC
+│   └── robot_hardware_diagnostic_scanner/
+│       └── robot_hardware_diagnostic_scanner.ino               # Pin auto-scanner diagnostic tool
 ├── simulation/
-│   ├── fuzzy_controller.py                                     # Python FLC model
+│   ├── fuzzy_controller.py                                     # Python FLC model (1m & 2m)
 │   ├── generate_plots.py                                       # Membership function & curve plot generator
-│   └── robot_simulation.py                                     # Terminal simulation & results table
+│   ├── observe_live_hardware.py                                # Live serial component & sensor observer
+│   ├── robot_simulation.py                                     # Terminal simulation & results table
+│   └── verify_parity.py                                        # C++ <-> Python parity & KS0489 trajectory check
 └── images/
     ├── membership_functions.png                                # Triangular membership functions plot
     ├── flc_speed_response_curve.png                            # Control surface (fuzzy vs crisp)
@@ -87,10 +94,16 @@ chmod +x run_all.sh
 python3 simulation/robot_simulation.py --demo
 ```
 
-### 3. Upload Code to Arduino Uno
-Using Arduino CLI:
+### 3. Upload Code to Arduino Uno (Keyestudio KS0489 PCA9685 + Keyes Bluetooth)
+Using Arduino CLI (unplug the Bluetooth module from `D0/D1` while flashing):
 ```bash
-arduino-cli compile --fqbn arduino:avr:uno firmware/fuzzy_obstacle_avoidance_arduino_uno
-arduino-cli upload -p /dev/ttyUSB0 --fqbn arduino:avr:uno firmware/fuzzy_obstacle_avoidance_arduino_uno
+arduino-cli compile --fqbn arduino:avr:uno firmware/keyes_robot_bluetooth_fuzzy
+arduino-cli upload -p /dev/ttyUSB0 --fqbn arduino:avr:uno --verify firmware/keyes_robot_bluetooth_fuzzy
 ```
-*(Or open the `.ino` files directly in the official Arduino IDE).*
+
+### 4. Run Live Hardware & C++/Python Parity Verification
+```bash
+make verify   # Verify 19/19 C++ <-> Python parity and 24-step KS0489 trajectory
+make observe  # Detect PCA9685 @ 0x47, stream live HC-SR04 readings, and test BT commands
+```
+*(Or open any `.ino` sketch directly in the official Arduino IDE).*
