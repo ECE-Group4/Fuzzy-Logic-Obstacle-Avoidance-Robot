@@ -3,7 +3,36 @@
  * Keyestudio 4WD Robot Arm Car (KS0489 PCA9685+TB6612 Shield) — Bluetooth + Fuzzy Logic FLC
  * Platform: Arduino Uno R3 + Keyestudio KS0489 4WD TB6612 Shield (PCA9685 @ I2C 0x47)
  *           (Also auto-falls back to direct TB6612 digital pins D4/D5/D2/D6 if no PCA9685)
+ * Sensor:   HC-SR04 Ultrasonic Distance Sensor (TRIG = D12, ECHO = D13)
+ * Wireless: Keyes / Keyestudio Bluetooth (HC-05 / HC-06 / HM-10 / DX-BT24 @ 9600 baud)
  * Course:   Artificial Intelligence and Logic
+ *
+ * KS0489 Hardware Architecture (Auto-Detected at Boot via I2C):
+ *   - PCA9685 16-ch 12-bit PWM Driver @ I2C 0x47 (A4=SDA, A5=SCL) -> Dual TB6612FNG
+ *       M1 (Left Front):  CH0 = Direction (4095=Fwd, 0=Rev), CH1 = Speed (0..3200)
+ *       M2 (Left Rear):   CH2 = Direction (4095=Fwd, 0=Rev), CH3 = Speed (0..3200)
+ *       M3 (Right Front): CH4 = Direction (4095=Fwd, 0=Rev), CH5 = Speed (0..3200)
+ *       M4 (Right Rear):  CH6 = Direction (4095=Fwd, 0=Rev), CH7 = Speed (0..3200)
+ *   - Ultrasonic HC-SR04: TRIG = D12, ECHO = D13 (>= 65 ms ping interval + 3-sample median)
+ *   - Keyes Bluetooth (9600 baud):
+ *       Primary:  Hardware Serial D0 (RX) / D1 (TX) — Shield BT slot
+ *       Fallback: SoftwareSerial D3 (RX, INPUT_PULLUP) / D11 (TX)
+ *
+ * Mobile Bluetooth App Commands (9600 baud):
+ *   'F' / 'f' / 'U' / '1' : Forward (Fuzzy speed regulation + 20 cm obstacle auto-brake)
+ *   'B' / 'b' / 'D' / '2' : Backward (Always allowed to back away from obstacles)
+ *   'L' / 'l' / '3'       : Spin Left
+ *   'R' / 'r' / '4'       : Spin Right
+ *   'G' / 'g'             : Forward-Left curve (with 20 cm auto-brake)
+ *   'I' / 'i'             : Forward-Right curve (with 20 cm auto-brake)
+ *   'H' / 'h'             : Backward-Left curve
+ *   'J' / 'j'             : Backward-Right curve
+ *   'S' / 's' / '0'       : Stop (also exits Autonomous mode back to Manual)
+ *   'A' / 'a' / 'X' / 'Y' : Autonomous Fuzzy Logic Obstacle Avoidance Mode
+ *   'M' / 'm'             : Manual Bluetooth Remote Control Mode
+ *   'T' / 't' / '?'       : Full Fuzzy Logic & Sensor Telemetry
+ *   'K' / 'k'             : Hardware Diagnostic Report (I2C PCA9685 + HC-SR04 raw/median)
+ *   'V' / 'v'             : Toggle periodic 1 Hz compact telemetry (ON by default)
  * =========================================================================================
  */
 
@@ -92,13 +121,19 @@ const int MR_PWM  = 6;
 const int TRIG_PIN = 12;
 const int ECHO_PIN = 13;
 
+// SoftwareSerial Fallback (Pins 3=RX, 11=TX) — only writes back if traffic seen on softBT
+SoftwareSerial softBT(3, 11);
+bool softBTActive = false;
+
 // Fuzzy Distance Universe & Safety Threshold
 const float STOP_DISTANCE_CM = 20.0f;   // Mandatory safety stop at <= 20 cm
 const float MAX_DISTANCE_CM  = 200.0f;  // 2-meter sensing universe
 
 // Non-blocking Timers (>= 65 ms strictly satisfies HC-SR04 60 ms echo settling spec)
-const unsigned long PING_INTERVAL_MS = 65;
-unsigned long lastPingTime = 0;
+const unsigned long PING_INTERVAL_MS      = 65;
+const unsigned long TELEMETRY_INTERVAL_MS = 1000;
+unsigned long lastPingTime      = 0;
+unsigned long lastTelemetryTime = 0;
 
 // HC-SR04 Raw & 3-Sample Rolling Median Filter
 float         distWindow[3]     = {200.0f, 200.0f, 200.0f};
@@ -113,6 +148,18 @@ float lastMuMedium     = 0.0f;
 float lastMuFar        = 1.0f;
 float lastSpeedPercent = 100.0f;
 int   lastFuzzyPwm     = 255;
+
+// Operational Modes & Control State
+enum RobotMode { MODE_MANUAL, MODE_AUTONOMOUS };
+RobotMode currentMode   = MODE_MANUAL;
+char      activeCommand = 'S';
+bool      telemetryOn   = true;
+bool      brakeAlerted  = false;
+
+// Autonomous Evasion State Machine
+// 0 = Fuzzy forward, 1 = Pause (120ms), 2 = Reverse (300ms), 3 = Spin right (350ms)
+unsigned long autoActionStart = 0;
+int autoState = 0;
 
 // =========================================================================================
 // FUZZY LOGIC CONTROLLER (Triangular Membership Functions + Weighted-Average Defuzzification)
@@ -204,6 +251,10 @@ float updateFilteredDistance() {
   return currentDistanceCm;
 }
 
+// =========================================================================================
+// DUAL MOTOR DRIVER: KS0489 PCA9685 (I2C 0x47) + DIRECT TB6612 FALLBACK
+// =========================================================================================
+
 void driveMotors(bool leftFwd, int leftPwm8, bool rightFwd, int rightPwm8) {
   leftPwm8  = constrain(leftPwm8,  0, 255);
   rightPwm8 = constrain(rightPwm8, 0, 255);
@@ -212,7 +263,9 @@ void driveMotors(bool leftFwd, int leftPwm8, bool rightFwd, int rightPwm8) {
     uint16_t left12  = (uint16_t)map(leftPwm8,  0, 255, 0, PCA_MAX_MOTOR_PWM);
     uint16_t right12 = (uint16_t)map(rightPwm8, 0, 255, 0, PCA_MAX_MOTOR_PWM);
 
-    // KS0489 Official Mapping: M1/M2 (CH0-3) = Left, M3/M4 (CH4-7) = Right
+    // KS0489 Official Mapping:
+    // M1 (ch0=DIR, ch1=PWM) & M2 (ch2=DIR, ch3=PWM) = Left side
+    // M3 (ch4=DIR, ch5=PWM) & M4 (ch6=DIR, ch7=PWM) = Right side
     pcaSetPinFull(0, leftFwd);  pcaSetPWM(1, 0, left12);
     pcaSetPinFull(2, leftFwd);  pcaSetPWM(3, 0, left12);
     pcaSetPinFull(4, rightFwd); pcaSetPWM(5, 0, right12);
@@ -243,30 +296,20 @@ void car_stop() {
   }
 }
 
-// SoftwareSerial Fallback (Pins 3=RX, 11=TX) — only writes back if traffic seen on softBT
-SoftwareSerial softBT(3, 11);
-bool softBTActive = false;
-
-// Operational Modes & Control State
-enum RobotMode { MODE_MANUAL, MODE_AUTONOMOUS };
-RobotMode currentMode   = MODE_MANUAL;
-char      activeCommand = 'S';
-bool      telemetryOn   = true;
-bool      brakeAlerted  = false;
-const unsigned long TELEMETRY_INTERVAL_MS = 1000;
-unsigned long lastTelemetryTime = 0;
-
-// Autonomous Evasion State Machine
-unsigned long autoActionStart = 0;
-int autoState = 0;
+// =========================================================================================
+// BLUETOOTH & SERIAL COMMUNICATION
+// =========================================================================================
 
 void sendReply(const char* msg) {
   Serial.println(msg);
+  // Only transmit on SoftwareSerial if an external BT module actually sent bytes on Pin 3
+  // (avoids unnecessary interrupt blocking during HC-SR04 pulseIn!)
   if (softBTActive) {
     softBT.println(msg);
   }
 }
 
+// Compact telemetry (<= 20 bytes — BLE HM-10 / DX-BT24 single-MTU safe)
 void sendCompactTelemetry() {
   char buf[24];
   snprintf(buf, sizeof(buf), "D:%dcm P:%d %c",
@@ -276,6 +319,7 @@ void sendCompactTelemetry() {
   sendReply(buf);
 }
 
+// Full Fuzzy Logic telemetry ('T' or '?')
 void sendFullTelemetry() {
   char buf[120];
   int dInt   = (int)currentDistanceCm;
@@ -293,6 +337,7 @@ void sendFullTelemetry() {
   sendReply(buf);
 }
 
+// Hardware diagnostic report ('D')
 void sendDiagnosticReport() {
   char buf[120];
   sendReply("=== KS0489 HARDWARE DIAGNOSTIC ===");
@@ -303,6 +348,7 @@ void sendDiagnosticReport() {
   }
   sendReply(buf);
 
+  // Scan full I2C bus
   int foundCount = 0;
   for (uint8_t a = 0x08; a <= 0x77; a++) {
     if (pcaProbe(a)) {
@@ -388,7 +434,25 @@ void processCommand(char cmd) {
   }
 }
 
+// =========================================================================================
+// SETUP
+// =========================================================================================
+
 void setup() {
+  // Keyes Bluetooth & USB Serial @ 9600 baud
+  Serial.begin(9600);
+  softBT.begin(9600);
+  pinMode(3, INPUT_PULLUP);
+
+  // Configure Ultrasonic Pins
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+  digitalWrite(TRIG_PIN, LOW);
+
+  // Soft-start delay for battery & shield power rail stabilization
+  delay(350);
+
+  // Initialize I2C & Auto-Detect KS0489 PCA9685 (0x47, fallback 0x40)
   Wire.begin();
   Wire.setClock(100000);
   if (pcaProbe(0x47)) {
@@ -398,14 +462,155 @@ void setup() {
     usePCA9685 = true;
     pcaInit(0x40, 60.0f);
   } else {
+    usePCA9685 = false;
     pinMode(ML_CTRL, OUTPUT);
     pinMode(ML_PWM, OUTPUT);
     pinMode(MR_CTRL, OUTPUT);
     pinMode(MR_PWM, OUTPUT);
   }
   car_stop();
+
+  // Prime 3-sample median filter with HC-SR04-safe 65 ms spacing
+  for (int i = 0; i < 3; i++) {
+    updateFilteredDistance();
+    delay(65);
+  }
+  computeFuzzySpeed(currentDistanceCm);
+
+  sendReply(usePCA9685 ? "KS0489 PCA9685+BT OK" : "KS0523 DIRECT+BT OK");
+  sendDiagnosticReport();
 }
 
+// =========================================================================================
+// MAIN LOOP
+// =========================================================================================
+
 void loop() {
-  delay(100);
+  // 1. Poll Hardware Serial (Shield BT header + USB) and SoftwareSerial fallback
+  while (Serial.available() > 0) {
+    processCommand((char)Serial.read());
+  }
+  while (softBT.available() > 0) {
+    softBTActive = true;
+    processCommand((char)softBT.read());
+  }
+
+  // 2. Non-blocking HC-SR04 Ultrasonic Sampling (every 65 ms)
+  unsigned long now = millis();
+  if (now - lastPingTime >= PING_INTERVAL_MS) {
+    lastPingTime = now;
+    updateFilteredDistance();
+  }
+
+  // 3. Compute Fuzzy-Regulated Speed
+  int fuzzyPwm = computeFuzzySpeed(currentDistanceCm);
+
+  // 4. Execute Autonomous or Manual Navigation
+  if (currentMode == MODE_AUTONOMOUS) {
+    if (currentDistanceCm <= STOP_DISTANCE_CM && autoState == 0) {
+      autoState       = 1;
+      autoActionStart = now;
+      car_stop();
+      sendReply("AUTO:EVADE");
+    }
+
+    if (autoState == 1) {
+      car_stop();
+      if (now - autoActionStart >= 120) {
+        autoState       = 2;
+        autoActionStart = now;
+      }
+    } else if (autoState == 2) {
+      car_back(165);
+      if (now - autoActionStart >= 300) {
+        autoState       = 3;
+        autoActionStart = now;
+      }
+    } else if (autoState == 3) {
+      car_right(185);
+      if (now - autoActionStart >= 350) {
+        autoState = 0;
+        car_stop();
+      }
+    } else {
+      car_front(fuzzyPwm);
+    }
+
+  } else {
+    bool obstacleAhead = (currentDistanceCm <= STOP_DISTANCE_CM);
+    if (!obstacleAhead) {
+      brakeAlerted = false;
+    }
+
+    switch (activeCommand) {
+      case 'F': case 'f': case 'U': case 'u': case '1':
+        if (obstacleAhead) {
+          car_stop();
+          if (!brakeAlerted) {
+            brakeAlerted = true;
+            sendReply("BRAKE:<=20cm");
+          }
+        } else {
+          car_front(fuzzyPwm);
+        }
+        break;
+
+      case 'B': case 'b': case 'D': case 'd': case '2':
+        car_back(190);
+        break;
+
+      case 'L': case 'l': case '3':
+        car_left(185);
+        break;
+
+      case 'R': case 'r': case '4':
+        car_right(185);
+        break;
+
+      case 'G': case 'g':
+        if (obstacleAhead) {
+          car_stop();
+          if (!brakeAlerted) {
+            brakeAlerted = true;
+            sendReply("BRAKE:<=20cm");
+          }
+        } else {
+          driveMotors(true, fuzzyPwm / 2, true, fuzzyPwm);
+        }
+        break;
+
+      case 'I': case 'i':
+        if (obstacleAhead) {
+          car_stop();
+          if (!brakeAlerted) {
+            brakeAlerted = true;
+            sendReply("BRAKE:<=20cm");
+          }
+        } else {
+          driveMotors(true, fuzzyPwm, true, fuzzyPwm / 2);
+        }
+        break;
+
+      case 'H': case 'h':
+        driveMotors(false, 95, false, 190);
+        break;
+
+      case 'J': case 'j':
+        driveMotors(false, 190, false, 95);
+        break;
+
+      case 'S': case 's': case '0':
+      default:
+        car_stop();
+        break;
+    }
+  }
+
+  // 5. Periodic Non-Blocking Compact Telemetry (1 Hz)
+  if (telemetryOn && (now - lastTelemetryTime >= TELEMETRY_INTERVAL_MS)) {
+    lastTelemetryTime = now;
+    sendCompactTelemetry();
+  }
+
+  delay(2);
 }
