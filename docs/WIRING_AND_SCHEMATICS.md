@@ -101,3 +101,20 @@ The **Keyes Bluetooth module** (HC-05 / HC-06) enables wireless remote steering 
 
 * **Default Baud Rate:** `9600 bps`
 * **Default Pairing PIN:** `1234` or `0000`
+
+
+---
+
+## 5. Keyestudio KS0489 4WD TB6612 Shield (PCA9685 @ I2C `0x47`)
+
+When building on the **Keyestudio 4WD Mechanical Arm Smart Car** with the **KS0489 Motor Driver Shield** (`firmware/keyes_robot_bluetooth_fuzzy`), all 4 DC motors are driven over I²C (`SDA=A4`, `SCL=A5`) through the onboard **PCA9685** 12-bit PWM controller at I²C address **`0x47`**:
+
+| Subsystem | Interface / Pin | Details |
+|---|---|---|
+| **PCA9685 PWM Driver** | `A4 (SDA)`, `A5 (SCL)` @ `0x47` | Controls dual TB6612FNG bridges + 8 servo channels (`CH8–CH15`) |
+| **Left Motors (`M1`, `M2`)** | `CH0/CH1`, `CH2/CH3` | Even = Direction (`4095` Fwd / `0` Rev), Odd = 12-bit PWM (`0–3200`) |
+| **Right Motors (`M3`, `M4`)** | `CH4/CH5`, `CH6/CH7` | Even = Direction (`4095` Fwd / `0` Rev), Odd = 12-bit PWM (`0–3200`) |
+| **Direction Jumpers** | Red / Blue Jumper Caps | Flip horizontal ↔ vertical to invert an individual wheel's spin direction |
+| **HC-SR04 Ultrasonic** | `D12 (TRIG)`, `D13 (ECHO)` | Plugged into shield 4-pin PH2.0 header (`VCC=5V`, `GND=G`) |
+| **Keyes Bluetooth** | Shield `BT` Header (`D0/D1`) | `9600 baud` (`TXD→RX`, `RXD→TX`); unplug while flashing over USB |
+| **Power Rail** | 2x 18650 (7.4V–8.4V) + Slide Switch | Onboard `LM2596S-5.0` steps down to 5V/3A for logic & servos |
