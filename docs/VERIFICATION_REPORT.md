@@ -50,3 +50,52 @@ Live I²C bus scanning and PCB hardware inspection confirmed the motor driver sh
 | `15:23:31.443` | `'S'` (Emergency Stop from Auto) | `CMD:S \| D:17cm P:0 S` (exits Auto → Manual) | PASS |
 | `15:23:31.744` | `'Y'` (Keyes App Avoidance Button) | `MODE:AUTO \| AUTO:EVADE` | PASS |
 | `15:23:32.045` | `'M'` (Return to Manual) + `'S'` (Final Stop) | `MODE:MANUAL`, `CMD:S \| D:19cm P:0 S` | PASS |
+
+---
+
+## 3. Complete Obstacle Trajectory & Cross-Language Verification Matrix
+
+### 24-Step Obstacle Introduction & Withdrawal Simulation (0–200 cm)
+
+| Step | Distance (cm) | $\mu_{\text{Near}}$ | $\mu_{\text{Med}}$ | $\mu_{\text{Far}}$ | Speed (%) | 8-bit PWM | PCA9685 12-bit | Manual `'F'` Behavior | Autonomous `'A'` Behavior |
+|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| 1 | 200.0 | 0.000 | 0.000 | 1.000 | 100.0% | 255 | 3200 | `FWD PWM=255` | `CRUISE PWM=255` |
+| 2 | 180.0 | 0.000 | 0.000 | 0.667 | 100.0% | 255 | 3200 | `FWD PWM=255` | `CRUISE PWM=255` |
+| 3 | 160.0 | 0.000 | 0.000 | 0.333 | 100.0% | 255 | 3200 | `FWD PWM=255` | `CRUISE PWM=255` |
+| 4 | 150.0 | 0.000 | 0.167 | 0.167 | 82.5% | 210 | 2635 | `FWD PWM=210` | `CRUISE PWM=210` |
+| 5 | 140.0 | 0.000 | 0.333 | 0.000 | 65.0% | 166 | 2083 | `FWD PWM=166` | `CRUISE PWM=166` |
+| 6 | 120.0 | 0.000 | 0.667 | 0.000 | 65.0% | 166 | 2083 | `FWD PWM=166` | `CRUISE PWM=166` |
+| 7 | 100.0 | 0.000 | 1.000 | 0.000 | 65.0% | 166 | 2083 | `FWD PWM=166` | `CRUISE PWM=166` |
+| 8 | 80.0 | 0.000 | 0.667 | 0.000 | 65.0% | 166 | 2083 | `FWD PWM=166` | `CRUISE PWM=166` |
+| 9 | 60.0 | 0.000 | 0.333 | 0.000 | 65.0% | 166 | 2083 | `FWD PWM=166` | `CRUISE PWM=166` |
+| 10 | 50.0 | 0.167 | 0.167 | 0.000 | 47.5% | 121 | 1518 | `FWD PWM=121` | `CRUISE PWM=121` |
+| 11 | 40.0 | 0.333 | 0.000 | 0.000 | 30.0% | 76 | 954 | `FWD PWM=76` | `CRUISE PWM=76` |
+| 12 | 30.0 | 0.500 | 0.000 | 0.000 | 30.0% | 76 | 954 | `FWD PWM=76` | `CRUISE PWM=76` |
+| 13 | 25.0 | 0.583 | 0.000 | 0.000 | 30.0% | 76 | 954 | `FWD PWM=76` | `CRUISE PWM=76` |
+| 14 | 21.0 | 0.650 | 0.000 | 0.000 | 30.0% | 76 | 954 | `FWD PWM=76` | `CRUISE PWM=76` |
+| 15 | 20.0 | 0.667 | 0.000 | 0.000 | 0.0% | 0 | 0 | `BRAKE:<=20cm` | `EVADE:Stop→Rev→Turn` |
+| 16 | 15.0 | 0.750 | 0.000 | 0.000 | 0.0% | 0 | 0 | `BRAKE:<=20cm` | `EVADE:Stop→Rev→Turn` |
+| 17 | 10.0 | 0.833 | 0.000 | 0.000 | 0.0% | 0 | 0 | `BRAKE:<=20cm` | `EVADE:Stop→Rev→Turn` |
+| 18 | 5.0 | 0.917 | 0.000 | 0.000 | 0.0% | 0 | 0 | `BRAKE:<=20cm` | `EVADE:Stop→Rev→Turn` |
+| 19–24 | `15→200` | Smooth recovery | — | — | `0%→100%` | `0→255` | `0→3200` | Smooth acceleration | Smooth acceleration |
+
+### Build & Parity Verification Summary
+
+| Subsystem | Verification Target | Result |
+|---|---|---|
+| **C++ ↔ Python Parity** | `firmware/include/FuzzyLogicController.h` vs `simulation/fuzzy_controller.py` | **19/19 EXACT MATCH** |
+| **Plots & Simulation** | `./run_all.sh` & `make all && make demo` | **PASSED** |
+| **KS0489 BT+Fuzzy Firmware** | `firmware/keyes_robot_bluetooth_fuzzy` | **COMPILED, UPLOADED & `--verify` PASSED** (`14,064 B` flash) |
+| **Uno Autonomous Firmware** | `firmware/fuzzy_obstacle_avoidance_arduino_uno` | **COMPILED** (`5,922 B` flash) |
+| **L298N Keyes BT Firmware** | `firmware/fuzzy_obstacle_avoidance_arduino_keyes_bt` | **COMPILED** (`6,438 B` flash) |
+| **Hardware Scanner Firmware** | `firmware/robot_hardware_diagnostic_scanner` | **COMPILED** (`5,340 B` flash) |
+
+---
+
+## 4. Wireless Mobile Operation Checklist
+
+1. Unplug the USB cable after flashing.
+2. Plug the Keyes Bluetooth module (`HC-05` / `HC-06` / `HM-10` / `DX-BT24`) into the KS0489 `BT` header (`VCC→5V`, `GND→G`, `TXD→RX`, `RXD→TX`).
+3. Insert 2x charged 18650 batteries and switch the KS0489 shield power slide switch **ON**.
+4. Connect from mobile at **`9600 baud`** (PIN `1234` / `0000` for Classic BT, or BLE connect for HM-10/DX-BT24).
+5. If any wheel spins backward on `'F'`, flip that channel's red/blue jumper cap on the KS0489 shield between horizontal and vertical.
