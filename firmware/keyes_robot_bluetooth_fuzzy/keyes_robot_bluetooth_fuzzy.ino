@@ -8,6 +8,7 @@
  */
 
 #include <Wire.h>
+#include <SoftwareSerial.h>
 
 // =========================================================================================
 // ZERO-DEPENDENCY PCA9685 I2C DRIVER (KS0489 default = 0x47, fallback = 0x40)
@@ -239,6 +240,151 @@ void car_stop() {
     analogWrite(ML_PWM, 0);
     digitalWrite(MR_CTRL, LOW);
     analogWrite(MR_PWM, 0);
+  }
+}
+
+// SoftwareSerial Fallback (Pins 3=RX, 11=TX) — only writes back if traffic seen on softBT
+SoftwareSerial softBT(3, 11);
+bool softBTActive = false;
+
+// Operational Modes & Control State
+enum RobotMode { MODE_MANUAL, MODE_AUTONOMOUS };
+RobotMode currentMode   = MODE_MANUAL;
+char      activeCommand = 'S';
+bool      telemetryOn   = true;
+bool      brakeAlerted  = false;
+const unsigned long TELEMETRY_INTERVAL_MS = 1000;
+unsigned long lastTelemetryTime = 0;
+
+// Autonomous Evasion State Machine
+unsigned long autoActionStart = 0;
+int autoState = 0;
+
+void sendReply(const char* msg) {
+  Serial.println(msg);
+  if (softBTActive) {
+    softBT.println(msg);
+  }
+}
+
+void sendCompactTelemetry() {
+  char buf[24];
+  snprintf(buf, sizeof(buf), "D:%dcm P:%d %c",
+           (int)round(currentDistanceCm),
+           lastFuzzyPwm,
+           (currentMode == MODE_AUTONOMOUS) ? 'A' : activeCommand);
+  sendReply(buf);
+}
+
+void sendFullTelemetry() {
+  char buf[120];
+  int dInt   = (int)currentDistanceCm;
+  int dDec   = (int)((currentDistanceCm - dInt) * 10.0f);
+  int nPct   = (int)(lastMuNear * 100.0f);
+  int mPct   = (int)(lastMuMedium * 100.0f);
+  int fPct   = (int)(lastMuFar * 100.0f);
+  int spdInt = (int)round(lastSpeedPercent);
+
+  snprintf(buf, sizeof(buf),
+           "DIST:%d.%dcm | MU(N:%d%% M:%d%% F:%d%%) | SPD:%d%% PWM:%d | MODE:%s CMD:%c",
+           dInt, dDec, nPct, mPct, fPct, spdInt, lastFuzzyPwm,
+           (currentMode == MODE_AUTONOMOUS) ? "AUTO" : "MANUAL",
+           activeCommand);
+  sendReply(buf);
+}
+
+void sendDiagnosticReport() {
+  char buf[120];
+  sendReply("=== KS0489 HARDWARE DIAGNOSTIC ===");
+  if (usePCA9685) {
+    snprintf(buf, sizeof(buf), "DRIVER: PCA9685 FOUND @ I2C 0x%02X (4WD CH0-7)", pcaAddr);
+  } else {
+    snprintf(buf, sizeof(buf), "DRIVER: NO I2C PCA9685 -> DIRECT TB6612 (D4/5, D2/6)");
+  }
+  sendReply(buf);
+
+  int foundCount = 0;
+  for (uint8_t a = 0x08; a <= 0x77; a++) {
+    if (pcaProbe(a)) {
+      snprintf(buf, sizeof(buf), "I2C_DEV: 0x%02X", a);
+      sendReply(buf);
+      foundCount++;
+    }
+  }
+  if (foundCount == 0) {
+    sendReply("I2C_DEV: NONE (check shield seating & power)");
+  }
+
+  int rawInt = (int)lastRawDistCm;
+  int medInt = (int)currentDistanceCm;
+  snprintf(buf, sizeof(buf), "HCSR04(D12/D13): rawEcho=%luus raw=%dcm median=%dcm",
+           lastRawEchoUs, rawInt, medInt);
+  sendReply(buf);
+  sendFullTelemetry();
+}
+
+void processCommand(char cmd) {
+  if (cmd == '\r' || cmd == '\n' || cmd == ' ') return;
+
+  switch (cmd) {
+    case 'A': case 'a': case 'X': case 'x': case 'Y': case 'y':
+      currentMode  = MODE_AUTONOMOUS;
+      autoState    = 0;
+      brakeAlerted = false;
+      sendReply("MODE:AUTO");
+      break;
+
+    case 'M': case 'm':
+      currentMode   = MODE_MANUAL;
+      activeCommand = 'S';
+      brakeAlerted  = false;
+      car_stop();
+      sendReply("MODE:MANUAL");
+      break;
+
+    case 'T': case 't': case '?':
+      sendFullTelemetry();
+      break;
+
+    case 'K': case 'k':
+      sendDiagnosticReport();
+      break;
+
+    case 'V': case 'v':
+      telemetryOn = !telemetryOn;
+      sendReply(telemetryOn ? "TEL:ON" : "TEL:OFF");
+      break;
+
+    case 'F': case 'f': case 'U': case 'u': case '1':
+    case 'B': case 'b': case 'D': case 'd': case '2':
+    case 'L': case 'l': case '3':
+    case 'R': case 'r': case '4':
+    case 'G': case 'g':
+    case 'I': case 'i':
+    case 'H': case 'h':
+    case 'J': case 'j':
+    case 'S': case 's': case '0':
+      if (cmd == 'S' || cmd == 's' || cmd == '0') {
+        currentMode   = MODE_MANUAL;
+        activeCommand = 'S';
+        brakeAlerted  = false;
+        car_stop();
+        sendReply("CMD:S");
+      } else {
+        currentMode   = MODE_MANUAL;
+        activeCommand = cmd;
+        if (cmd != 'F' && cmd != 'f' && cmd != 'U' && cmd != 'u' && cmd != '1' &&
+            cmd != 'G' && cmd != 'g' && cmd != 'I' && cmd != 'i') {
+          brakeAlerted = false;
+        }
+        char echoBuf[20];
+        snprintf(echoBuf, sizeof(echoBuf), "CMD:%c P:%d", cmd, lastFuzzyPwm);
+        sendReply(echoBuf);
+      }
+      break;
+
+    default:
+      break;
   }
 }
 
