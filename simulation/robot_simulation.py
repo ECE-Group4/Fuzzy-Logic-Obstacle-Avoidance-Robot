@@ -1,75 +1,84 @@
 #!/usr/bin/env python3
 """
-Fuzzy Logic Obstacle Avoidance Simulation & Telemetry Monitor
-Course: Artificial Intelligence and Logic
+Fuzzy Logic Obstacle Avoidance Simulation & Results Table Generator
+Course: EEE 2420 - Artificial Intelligence and Logic
 """
 
-import sys
-import time
 import argparse
-from fuzzy_controller import FuzzyLogicController, FLCResult
+import time
+from fuzzy_controller import FuzzyLogicController
 
 
 def print_table():
-    """Prints distance vs speed response table."""
-    print("\n" + "=" * 90)
-    print("       FUZZY LOGIC CONTROLLER - EXPERIMENTAL RESULTS TABLE       ".center(86))
-    print("=" * 90)
-    print(f"| {'Distance (cm)':^15} | {'mu_Near':^10} | {'mu_Medium':^10} | {'mu_Far':^10} | {'Speed (%)':^11} | {'PWM':^8} | {'Robot Behavior':^20} |")
-    print("-" * 90)
+    """Prints the complete distance-to-speed response table over [0, 200] cm."""
+    header = (
+        f"| {'Dist (cm)':^9} | {'mu_Near':^7} | {'mu_Med':^7} | {'mu_Far':^7} | "
+        f"{'Active Rules':^29} | {'Speed%':^7} | {'PWM8':^4} | {'PCA12':^5} | {'Robot State':^21} |"
+    )
+    sep = "-" * len(header)
+    print("\n" + "=" * len(header))
+    print("FUZZY LOGIC CONTROLLER (KS0489 4WD) — EXPECTED OUTPUTS TABLE".center(len(header)))
+    print("=" * len(header))
+    print(header)
+    print(sep)
 
-    test_points = [5.0, 15.0, 20.0, 25.0, 35.0, 50.0, 70.0, 90.0, 100.0]
+    test_points = [10.0, 20.0, 25.0, 35.0, 50.0, 65.0, 80.0, 95.0, 110.0, 125.0, 140.0, 170.0, 200.0]
 
     for d in test_points:
-        res = FuzzyLogicController.compute(d)
-        if res.is_emergency_stop:
-            behavior = "Stop / Evasive Turn"
-        elif res.speed_percent < 35.0:
-            behavior = "Slow Approach"
-        elif res.speed_percent < 75.0:
-            behavior = "Moderate Cruise"
-        else:
-            behavior = "Full Speed Forward"
+        r = FuzzyLogicController.compute(d)
+        print(
+            f"| {d:9.1f} | {r.mu_near:7.3f} | {r.mu_medium:7.3f} | {r.mu_far:7.3f} | "
+            f"{r.active_rules:<29} | {r.speed_percent:6.1f}% | {r.pwm_value:4d} | "
+            f"{r.pca12_value:5d} | {r.state_label:<21} |"
+        )
 
-        print(f"| {d:^15.1f} | {res.mu_near:^10.3f} | {res.mu_medium:^10.3f} | {res.mu_far:^10.3f} | {res.speed_percent:^11.1f} | {res.pwm_value:^8} | {behavior:<20} |")
-
-    print("-" * 90 + "\n")
+    print(sep + "\n")
 
 
 def simulate_approach():
-    """Simulates moving an obstacle towards the sensor and away."""
-    print("\n" + "=" * 80)
-    print("       SIMULATION: OBSTACLE APPROACH AND WITHDRAWAL       ".center(76))
-    print("=" * 80 + "\n")
+    """Simulates approaching an obstacle from 200 cm down to 10 cm and backing away."""
+    print("\n" + "=" * 96)
+    print("SIMULATION: OBSTACLE APPROACH & WITHDRAWAL (0..200 cm)".center(96))
+    print("=" * 96 + "\n")
 
-    distances = [100.0, 85.0, 70.0, 55.0, 45.0, 35.0, 25.0, 20.0, 15.0, 8.0]
+    distances = [200.0, 160.0, 140.0, 125.0, 110.0, 95.0, 80.0, 65.0, 50.0, 35.0, 25.0, 20.0, 10.0]
 
-    print(">>> Approaching obstacle (Deceleration):")
+    print(">>> Approaching obstacle (Continuous Fuzzy Deceleration):")
     for d in distances:
         r = FuzzyLogicController.compute(d)
-        bar = "█" * int(r.speed_percent / 2) + "░" * (50 - int(r.speed_percent / 2))
-        status = "STOP" if r.is_emergency_stop else f"{r.speed_percent:5.1f}%"
-        print(f"Dist: {d:5.1f} cm | [{bar}] {status} | PWM: {r.pwm_value:3d}")
-        time.sleep(0.04)
+        filled = int(round(r.speed_percent / 2.5))
+        bar = "█" * filled + "░" * (40 - filled)
+        status = "STOP " if r.is_stopped else f"{r.speed_percent:5.1f}%"
+        print(
+            f"d={d:5.1f}cm | N={r.mu_near:.2f} M={r.mu_medium:.2f} F={r.mu_far:.2f} | "
+            f"[{bar}] {status} | PWM8:{r.pwm_value:3d} PCA12:{r.pca12_value:4d}"
+        )
+        time.sleep(0.03)
 
-    print("\n>>> Obstacle moving away (Acceleration):")
+    print("\n>>> Obstacle moving away (Smooth Fuzzy Acceleration):")
     for d in reversed(distances):
         r = FuzzyLogicController.compute(d)
-        bar = "█" * int(r.speed_percent / 2) + "░" * (50 - int(r.speed_percent / 2))
-        status = "STOP" if r.is_emergency_stop else f"{r.speed_percent:5.1f}%"
-        print(f"Dist: {d:5.1f} cm | [{bar}] {status} | PWM: {r.pwm_value:3d}")
-        time.sleep(0.04)
+        filled = int(round(r.speed_percent / 2.5))
+        bar = "█" * filled + "░" * (40 - filled)
+        status = "STOP " if r.is_stopped else f"{r.speed_percent:5.1f}%"
+        print(
+            f"d={d:5.1f}cm | N={r.mu_near:.2f} M={r.mu_medium:.2f} F={r.mu_far:.2f} | "
+            f"[{bar}] {status} | PWM8:{r.pwm_value:3d} PCA12:{r.pca12_value:4d}"
+        )
+        time.sleep(0.03)
 
     print("\nSimulation complete.\n")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="FLC Simulation & Results Generator")
-    parser.add_argument("--table", action="store_true", help="Print experimental results table")
-    parser.add_argument("--demo", action="store_true", help="Run simulated approach demo")
+    parser = argparse.ArgumentParser(description="FLC Simulation & Expected Outputs Generator")
+    parser.add_argument("--table", action="store_true", help="Print expected outputs table only")
+    parser.add_argument("--demo", action="store_true", help="Run obstacle approach demo only")
     args = parser.parse_args()
 
-    if args.demo:
+    if args.table and not args.demo:
+        print_table()
+    elif args.demo and not args.table:
         simulate_approach()
     else:
         print_table()
