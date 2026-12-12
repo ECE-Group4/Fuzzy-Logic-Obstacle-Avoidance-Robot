@@ -1,171 +1,168 @@
 #!/usr/bin/env python3
 """
-Vector Plot Generator for Fuzzy Logic Controller Practical.
-Generates publication-quality SVG and PNG diagrams:
-  1. Triangular Membership Functions Plot (Near, Medium, Far) with overlap zones and d=25cm example.
-  2. FLC Output Speed Response Surface & Comparison vs Crisp Bang-Bang Control.
-  3. System Architecture & Block Diagram.
+Vector Plot Generator for the Keyestudio KS0489 4WD Fuzzy Logic Obstacle Avoidance Robot.
+Course: EEE 2420 - Artificial Intelligence and Logic
+
+Generates publication-quality SVG and PNG diagrams matching firmware/include/FuzzyLogicController.h:
+  1. images/membership_functions.(svg|png)     - Triangular MFs: Near(0,0,80), Med(20,80,140), Far(80,140,140)
+  2. images/flc_speed_response_curve.(svg|png) - Smooth FLC speed/PWM curve vs. Crisp Bang-Bang step
+  3. images/system_block_diagram.(svg|png)     - Closed-loop KS0489 4WD hardware & FLC pipeline
 """
 
 import os
 import subprocess
-import math
 from fuzzy_controller import FuzzyLogicController
 
 
 def create_membership_functions_svg(filepath: str):
-    width = 900
-    height = 520
-    margin_left = 80
-    margin_right = 60
-    margin_top = 70
-    margin_bottom = 80
+    width = 960
+    height = 540
+    margin_left = 85
+    margin_right = 55
+    margin_top = 80
+    margin_bottom = 76
 
     plot_width = width - margin_left - margin_right
     plot_height = height - margin_top - margin_bottom
 
     def x_to_px(d_cm: float) -> float:
-        return margin_left + (d_cm / 100.0) * plot_width
+        return margin_left + (d_cm / 200.0) * plot_width
 
     def y_to_px(mu: float) -> float:
         return margin_top + (1.0 - mu) * plot_height
 
-    svg = []
-    svg.append(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">')
-    svg.append('<defs>')
-    svg.append('''
+    svg = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">',
+        '<defs>',
+        '''
       <style>
-        .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 22px; font-weight: bold; fill: #1e293b; text-anchor: middle; }
-        .subtitle { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 13px; fill: #64748b; text-anchor: middle; }
-        .axis-label { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 14px; font-weight: 600; fill: #334155; }
-        .tick-label { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; fill: #475569; text-anchor: middle; }
-        .y-tick-label { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; fill: #475569; text-anchor: end; }
-        .legend-text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 13px; font-weight: 600; fill: #1e293b; }
-        .annotation { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 600; fill: #0f172a; }
+        .title { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 21px; font-weight: bold; fill: #0f172a; text-anchor: middle; }
+        .subtitle { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 12.5px; fill: #475569; text-anchor: middle; }
+        .axis-label { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 13.5px; font-weight: bold; fill: #1e293b; }
+        .tick-label { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 11.5px; fill: #475569; text-anchor: middle; }
+        .y-tick-label { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 11.5px; fill: #475569; text-anchor: end; }
+        .legend-text { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 12px; font-weight: bold; fill: #1e293b; }
+        .zone-label { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 11px; font-weight: bold; text-anchor: middle; }
+        .callout-title { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 11px; font-weight: bold; fill: #1e293b; }
+        .callout-body { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 10.5px; }
         .grid-line { stroke: #e2e8f0; stroke-width: 1; stroke-dasharray: 4,4; }
-        .axis-line { stroke: #475569; stroke-width: 2; }
       </style>
       <linearGradient id="nearGrad" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#ef4444" stop-opacity="0.35"/>
-        <stop offset="100%" stop-color="#ef4444" stop-opacity="0.05"/>
+        <stop offset="0%" stop-color="#ef4444" stop-opacity="0.28"/>
+        <stop offset="100%" stop-color="#ef4444" stop-opacity="0.04"/>
       </linearGradient>
       <linearGradient id="medGrad" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#10b981" stop-opacity="0.35"/>
-        <stop offset="100%" stop-color="#10b981" stop-opacity="0.05"/>
+        <stop offset="0%" stop-color="#10b981" stop-opacity="0.28"/>
+        <stop offset="100%" stop-color="#10b981" stop-opacity="0.04"/>
       </linearGradient>
       <linearGradient id="farGrad" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.35"/>
-        <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.05"/>
+        <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.28"/>
+        <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.04"/>
       </linearGradient>
-    ''')
-    svg.append('</defs>')
+        ''',
+        '</defs>',
+        f'<rect width="{width}" height="{height}" fill="#ffffff"/>',
+        f'<rect x="{margin_left}" y="{margin_top}" width="{plot_width}" height="{plot_height}" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>',
+        f'<text x="{width/2}" y="32" class="title">Triangular Membership Functions for Obstacle Distance &#956;(d)</text>',
+        f'<text x="{width/2}" y="54" class="subtitle">Universe U = [0, 200] cm | Near (0, 0, 80) | Medium (20, 80, 140) | Far (80, 140, 140) | Stop d &#8804; 20 cm</text>',
+    ]
 
-    # Background
-    svg.append(f'<rect width="{width}" height="{height}" fill="#ffffff" rx="12"/>')
-    svg.append(f'<rect x="{margin_left}" y="{margin_top}" width="{plot_width}" height="{plot_height}" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>')
+    # Shaded operational zones
+    stop_w = x_to_px(20) - x_to_px(0)
+    svg.append(f'<rect x="{x_to_px(0):.1f}" y="{margin_top}" width="{stop_w:.1f}" height="{plot_height}" fill="#fecaca" opacity="0.45"/>')
+    ov1_w = x_to_px(80) - x_to_px(20)
+    svg.append(f'<rect x="{x_to_px(20):.1f}" y="{margin_top}" width="{ov1_w:.1f}" height="{plot_height}" fill="#fef08a" opacity="0.28"/>')
+    ov2_w = x_to_px(140) - x_to_px(80)
+    svg.append(f'<rect x="{x_to_px(80):.1f}" y="{margin_top}" width="{ov2_w:.1f}" height="{plot_height}" fill="#bae6fd" opacity="0.28"/>')
 
-    # Title & Subtitle
-    svg.append(f'<text x="{width/2}" y="32" class="title">Triangular Membership Functions for Obstacle Distance μ(d)</text>')
-    svg.append(f'<text x="{width/2}" y="52" class="subtitle">Universe of Discourse: Distance d ∈ [0, 100] cm | Overlapping Fuzzy Subsets: Near, Medium, Far</text>')
-
-    # Grid Lines & X-Ticks
-    for d in range(0, 101, 10):
+    # Grid & X ticks
+    for d in range(0, 201, 20):
         px = x_to_px(d)
-        svg.append(f'<line x1="{px}" y1="{margin_top}" x2="{px}" y2="{margin_top + plot_height}" class="grid-line"/>')
-        svg.append(f'<line x1="{px}" y1="{margin_top + plot_height}" x2="{px}" y2="{margin_top + plot_height + 6}" stroke="#475569" stroke-width="1.5"/>')
-        svg.append(f'<text x="{px}" y="{margin_top + plot_height + 22}" class="tick-label">{d}</text>')
+        svg.append(f'<line x1="{px:.1f}" y1="{margin_top}" x2="{px:.1f}" y2="{margin_top + plot_height}" class="grid-line"/>')
+        svg.append(f'<line x1="{px:.1f}" y1="{margin_top + plot_height}" x2="{px:.1f}" y2="{margin_top + plot_height + 6}" stroke="#475569" stroke-width="1.5"/>')
+        svg.append(f'<text x="{px:.1f}" y="{margin_top + plot_height + 22}" class="tick-label">{d}</text>')
 
-    # Y-Ticks
-    for mu_idx in range(0, 11, 2):
-        mu = mu_idx / 10.0
+    # Grid & Y ticks
+    for mu_i in range(0, 11, 2):
+        mu = mu_i / 10.0
         py = y_to_px(mu)
-        svg.append(f'<line x1="{margin_left}" y1="{py}" x2="{margin_left + plot_width}" y2="{py}" class="grid-line"/>')
-        svg.append(f'<line x1="{margin_left - 6}" y1="{py}" x2="{margin_left}" y2="{py}" stroke="#475569" stroke-width="1.5"/>')
-        svg.append(f'<text x="{margin_left - 12}" y="{py + 4}" class="y-tick-label">{mu:.1f}</text>')
+        svg.append(f'<line x1="{margin_left}" y1="{py:.1f}" x2="{margin_left + plot_width}" y2="{py:.1f}" class="grid-line"/>')
+        svg.append(f'<line x1="{margin_left - 6}" y1="{py:.1f}" x2="{margin_left}" y2="{py:.1f}" stroke="#475569" stroke-width="1.5"/>')
+        svg.append(f'<text x="{margin_left - 12}" y="{py + 4:.1f}" class="y-tick-label">{mu:.1f}</text>')
 
-    # Axis Labels
-    svg.append(f'<text x="{margin_left + plot_width/2}" y="{height - 20}" class="axis-label" text-anchor="middle">Obstacle Distance d (cm)</text>')
-    svg.append(f'<text x="24" y="{margin_top + plot_height/2}" class="axis-label" text-anchor="middle" transform="rotate(-90 24 {margin_top + plot_height/2})">Degree of Membership μ(d)</text>')
+    # Zone headers (top inside plot, clear of legend)
+    svg.append(f'<text x="{x_to_px(10):.1f}" y="{margin_top + 18}" class="zone-label" fill="#991b1b">Stop</text>')
+    svg.append(f'<text x="{x_to_px(50):.1f}" y="{margin_top + 18}" class="zone-label" fill="#854d0e">Overlap 1: Near + Med [20&#8211;80 cm]</text>')
+    svg.append(f'<text x="{x_to_px(110):.1f}" y="{margin_top + 18}" class="zone-label" fill="#0369a1">Overlap 2: Med + Far [80&#8211;140 cm]</text>')
+    svg.append(f'<text x="{x_to_px(170):.1f}" y="{margin_top + 18}" class="zone-label" fill="#1d4ed8">Clear Path (Far = 1.0)</text>')
 
-    # Shaded Overlap Highlights
-    # Overlap 1: 15 to 30 cm
-    ov1_x1 = x_to_px(15)
-    ov1_w = x_to_px(30) - ov1_x1
-    svg.append(f'<rect x="{ov1_x1}" y="{margin_top}" width="{ov1_w}" height="{plot_height}" fill="#fef08a" opacity="0.35"/>')
-    svg.append(f'<text x="{ov1_x1 + ov1_w/2}" y="{margin_top + 25}" font-size="11" font-weight="bold" fill="#854d0e" text-anchor="middle">Overlap [15–30 cm]</text>')
+    # Axis labels
+    svg.append(f'<text x="{margin_left + plot_width/2:.1f}" y="{height - 20}" class="axis-label" text-anchor="middle">Obstacle Distance d (cm)</text>')
+    svg.append(f'<text x="26" y="{margin_top + plot_height/2:.1f}" class="axis-label" text-anchor="middle" transform="rotate(-90 26 {margin_top + plot_height/2:.1f})">Degree of Membership &#956;(d)</text>')
 
-    # Overlap 2: 60 to 75 cm
-    ov2_x1 = x_to_px(60)
-    ov2_w = x_to_px(75) - ov2_x1
-    svg.append(f'<rect x="{ov2_x1}" y="{margin_top}" width="{ov2_w}" height="{plot_height}" fill="#bae6fd" opacity="0.35"/>')
-    svg.append(f'<text x="{ov2_x1 + ov2_w/2}" y="{margin_top + 25}" font-size="11" font-weight="bold" fill="#0369a1" text-anchor="middle">Overlap [60–75 cm]</text>')
-
-    # Polygons / Areas under curves
-    # 1. Near: (0, 1.0) -> (0, 1.0) -> (30, 0.0) -> (0, 0.0)
-    near_pts = f"{x_to_px(0)},{y_to_px(1)} {x_to_px(0)},{y_to_px(1)} {x_to_px(30)},{y_to_px(0)} {x_to_px(0)},{y_to_px(0)}"
+    # Filled polygons
+    near_pts = f"{x_to_px(0):.1f},{y_to_px(1):.1f} {x_to_px(80):.1f},{y_to_px(0):.1f} {x_to_px(0):.1f},{y_to_px(0):.1f}"
+    med_pts = f"{x_to_px(20):.1f},{y_to_px(0):.1f} {x_to_px(80):.1f},{y_to_px(1):.1f} {x_to_px(140):.1f},{y_to_px(0):.1f}"
+    far_pts = f"{x_to_px(80):.1f},{y_to_px(0):.1f} {x_to_px(140):.1f},{y_to_px(1):.1f} {x_to_px(200):.1f},{y_to_px(1):.1f} {x_to_px(200):.1f},{y_to_px(0):.1f}"
     svg.append(f'<polygon points="{near_pts}" fill="url(#nearGrad)"/>')
-
-    # 2. Medium: (15, 0.0) -> (45, 1.0) -> (75, 0.0)
-    med_pts = f"{x_to_px(15)},{y_to_px(0)} {x_to_px(45)},{y_to_px(1)} {x_to_px(75)},{y_to_px(0)}"
     svg.append(f'<polygon points="{med_pts}" fill="url(#medGrad)"/>')
-
-    # 3. Far: (60, 0.0) -> (100, 1.0) -> (100, 0.0)
-    far_pts = f"{x_to_px(60)},{y_to_px(0)} {x_to_px(100)},{y_to_px(1)} {x_to_px(100)},{y_to_px(0)}"
     svg.append(f'<polygon points="{far_pts}" fill="url(#farGrad)"/>')
 
-    # Draw Lines for Membership Functions
-    # Near Line (Red)
-    svg.append(f'<polyline points="{x_to_px(0)},{y_to_px(1)} {x_to_px(30)},{y_to_px(0)} {x_to_px(100)},{y_to_px(0)}" fill="none" stroke="#dc2626" stroke-width="3.5" stroke-linecap="round"/>')
-    # Medium Line (Green)
-    svg.append(f'<polyline points="{x_to_px(0)},{y_to_px(0)} {x_to_px(15)},{y_to_px(0)} {x_to_px(45)},{y_to_px(1)} {x_to_px(75)},{y_to_px(0)} {x_to_px(100)},{y_to_px(0)}" fill="none" stroke="#16a34a" stroke-width="3.5" stroke-linecap="round"/>')
-    # Far Line (Blue)
-    svg.append(f'<polyline points="{x_to_px(0)},{y_to_px(0)} {x_to_px(60)},{y_to_px(0)} {x_to_px(100)},{y_to_px(1)}" fill="none" stroke="#2563eb" stroke-width="3.5" stroke-linecap="round"/>')
+    # Membership polylines
+    svg.append(f'<polyline points="{x_to_px(0):.1f},{y_to_px(1):.1f} {x_to_px(80):.1f},{y_to_px(0):.1f} {x_to_px(200):.1f},{y_to_px(0):.1f}" fill="none" stroke="#dc2626" stroke-width="3.2" stroke-linecap="round"/>')
+    svg.append(f'<polyline points="{x_to_px(0):.1f},{y_to_px(0):.1f} {x_to_px(20):.1f},{y_to_px(0):.1f} {x_to_px(80):.1f},{y_to_px(1):.1f} {x_to_px(140):.1f},{y_to_px(0):.1f} {x_to_px(200):.1f},{y_to_px(0):.1f}" fill="none" stroke="#16a34a" stroke-width="3.2" stroke-linecap="round"/>')
+    svg.append(f'<polyline points="{x_to_px(0):.1f},{y_to_px(0):.1f} {x_to_px(80):.1f},{y_to_px(0):.1f} {x_to_px(140):.1f},{y_to_px(1):.1f} {x_to_px(200):.1f},{y_to_px(1):.1f}" fill="none" stroke="#2563eb" stroke-width="3.2" stroke-linecap="round"/>')
 
-    # Worked Example Marker at d = 25 cm
-    # d = 25: muNear = (30-25)/30 = 0.167; muMed = (25-15)/30 = 0.333
-    ex_d = 25.0
-    mu_near_25 = 5.0 / 30.0
-    mu_med_25 = 10.0 / 30.0
-    px25 = x_to_px(ex_d)
-    py_near25 = y_to_px(mu_near_25)
-    py_med25 = y_to_px(mu_med_25)
-
-    svg.append(f'<line x1="{px25}" y1="{margin_top}" x2="{px25}" y2="{margin_top + plot_height}" stroke="#7c3aed" stroke-width="2" stroke-dasharray="5,5"/>')
-    svg.append(f'<circle cx="{px25}" cy="{py_near25}" r="6" fill="#dc2626" stroke="#ffffff" stroke-width="2"/>')
-    svg.append(f'<circle cx="{px25}" cy="{py_med25}" r="6" fill="#16a34a" stroke="#ffffff" stroke-width="2"/>')
-    
-    # Text callout for worked example
+    # Worked Example 1: d = 50 cm (Near = 0.375, Med = 0.500 -> Speed = 47.1%)
+    px50 = x_to_px(50)
+    svg.append(f'<line x1="{px50:.1f}" y1="{margin_top + 24}" x2="{px50:.1f}" y2="{margin_top + plot_height}" stroke="#7c3aed" stroke-width="1.8" stroke-dasharray="5,4"/>')
+    svg.append(f'<circle cx="{px50:.1f}" cy="{y_to_px(0.375):.1f}" r="5.5" fill="#dc2626" stroke="#ffffff" stroke-width="1.8"/>')
+    svg.append(f'<circle cx="{px50:.1f}" cy="{y_to_px(0.500):.1f}" r="5.5" fill="#16a34a" stroke="#ffffff" stroke-width="1.8"/>')
+    c1_x = x_to_px(21)
+    c1_y = y_to_px(0.90)
     svg.append(f'''
-      <rect x="{px25 + 15}" y="{py_med25 - 45}" width="230" height="60" rx="6" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
-      <text x="{px25 + 25}" y="{py_med25 - 28}" class="annotation" fill="#5b21b6">Worked Example @ d = 25 cm</text>
-      <text x="{px25 + 25}" y="{py_med25 - 12}" font-size="11" fill="#dc2626">μ_Near = 5/30 ≈ 0.167</text>
-      <text x="{px25 + 25}" y="{py_med25 + 4}" font-size="11" fill="#16a34a">μ_Medium = 10/30 ≈ 0.333</text>
+      <rect x="{c1_x:.1f}" y="{c1_y:.1f}" width="204" height="68" rx="6" fill="#ffffff" fill-opacity="0.95" stroke="#7c3aed" stroke-width="1.4"/>
+      <text x="{c1_x + 10:.1f}" y="{c1_y + 17:.1f}" class="callout-title" fill="#5b21b6">Worked Example 1: d = 50 cm</text>
+      <text x="{c1_x + 10:.1f}" y="{c1_y + 33:.1f}" class="callout-body" fill="#dc2626">&#956;_Near = 30/80 = 0.375</text>
+      <text x="{c1_x + 10:.1f}" y="{c1_y + 47:.1f}" class="callout-body" fill="#16a34a">&#956;_Med  = 30/60 = 0.500</text>
+      <text x="{c1_x + 10:.1f}" y="{c1_y + 61:.1f}" class="callout-body" fill="#334155">v_out = 47.1% (PWM8 = 120)</text>
     ''')
 
-    # Peak Points Circles
-    svg.append(f'<circle cx="{x_to_px(0)}" cy="{y_to_px(1)}" r="5" fill="#dc2626"/>')
-    svg.append(f'<circle cx="{x_to_px(45)}" cy="{y_to_px(1)}" r="5" fill="#16a34a"/>')
-    svg.append(f'<circle cx="{x_to_px(100)}" cy="{y_to_px(1)}" r="5" fill="#2563eb"/>')
-
-    # Legend at top-right
-    leg_x = width - margin_right - 270
-    leg_y = margin_top + 15
+    # Worked Example 2: d = 110 cm (Med = 0.500, Far = 0.500 -> Speed = 80.0%)
+    px110 = x_to_px(110)
+    svg.append(f'<line x1="{px110:.1f}" y1="{margin_top + 24}" x2="{px110:.1f}" y2="{margin_top + plot_height}" stroke="#0284c7" stroke-width="1.8" stroke-dasharray="5,4"/>')
+    svg.append(f'<circle cx="{px110:.1f}" cy="{y_to_px(0.500):.1f}" r="6" fill="#0284c7" stroke="#ffffff" stroke-width="2"/>')
+    c2_x = x_to_px(84)
+    c2_y = y_to_px(0.90)
     svg.append(f'''
-      <rect x="{leg_x}" y="{leg_y}" width="260" height="110" rx="8" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1" stroke-width="1"/>
-      <line x1="{leg_x + 15}" y1="{leg_y + 25}" x2="{leg_x + 45}" y2="{leg_y + 25}" stroke="#dc2626" stroke-width="3"/>
-      <text x="{leg_x + 55}" y="{leg_y + 29}" class="legend-text">Near: (0, 0, 30) cm</text>
-      
-      <line x1="{leg_x + 15}" y1="{leg_y + 55}" x2="{leg_x + 45}" y2="{leg_y + 55}" stroke="#16a34a" stroke-width="3"/>
-      <text x="{leg_x + 55}" y="{leg_y + 59}" class="legend-text">Medium: (15, 45, 75) cm</text>
-      
-      <line x1="{leg_x + 15}" y1="{leg_y + 85}" x2="{leg_x + 45}" y2="{leg_y + 85}" stroke="#2563eb" stroke-width="3"/>
-      <text x="{leg_x + 55}" y="{leg_y + 89}" class="legend-text">Far: (60, 100, 100) cm</text>
+      <rect x="{c2_x:.1f}" y="{c2_y:.1f}" width="212" height="68" rx="6" fill="#ffffff" fill-opacity="0.95" stroke="#0284c7" stroke-width="1.4"/>
+      <text x="{c2_x + 10:.1f}" y="{c2_y + 17:.1f}" class="callout-title" fill="#0369a1">Worked Example 2: d = 110 cm</text>
+      <text x="{c2_x + 10:.1f}" y="{c2_y + 33:.1f}" class="callout-body" fill="#16a34a">&#956;_Med = 30/60 = 0.500</text>
+      <text x="{c2_x + 10:.1f}" y="{c2_y + 47:.1f}" class="callout-body" fill="#2563eb">&#956;_Far = 30/60 = 0.500</text>
+      <text x="{c2_x + 10:.1f}" y="{c2_y + 61:.1f}" class="callout-body" fill="#334155">v_out = 80.0% (PWM8 = 204)</text>
+    ''')
+
+    # Peak markers
+    svg.append(f'<circle cx="{x_to_px(0):.1f}" cy="{y_to_px(1):.1f}" r="4.5" fill="#dc2626"/>')
+    svg.append(f'<circle cx="{x_to_px(80):.1f}" cy="{y_to_px(1):.1f}" r="4.5" fill="#16a34a"/>')
+    svg.append(f'<circle cx="{x_to_px(140):.1f}" cy="{y_to_px(1):.1f}" r="4.5" fill="#2563eb"/>')
+
+    # Legend cleanly positioned in open area under Far=1.0 plateau (d in [142..199])
+    leg_x = x_to_px(142)
+    leg_y = y_to_px(0.76)
+    svg.append(f'''
+      <rect x="{leg_x:.1f}" y="{leg_y:.1f}" width="232" height="106" rx="8" fill="#ffffff" fill-opacity="0.96" stroke="#cbd5e1" stroke-width="1.2"/>
+      <line x1="{leg_x + 12:.1f}" y1="{leg_y + 24:.1f}" x2="{leg_x + 36:.1f}" y2="{leg_y + 24:.1f}" stroke="#dc2626" stroke-width="3.2"/>
+      <text x="{leg_x + 44:.1f}" y="{leg_y + 28:.1f}" class="legend-text">Near: (0, 0, 80) cm</text>
+      <line x1="{leg_x + 12:.1f}" y1="{leg_y + 54:.1f}" x2="{leg_x + 36:.1f}" y2="{leg_y + 54:.1f}" stroke="#16a34a" stroke-width="3.2"/>
+      <text x="{leg_x + 44:.1f}" y="{leg_y + 58:.1f}" class="legend-text">Medium: (20, 80, 140) cm</text>
+      <line x1="{leg_x + 12:.1f}" y1="{leg_y + 84:.1f}" x2="{leg_x + 36:.1f}" y2="{leg_y + 84:.1f}" stroke="#2563eb" stroke-width="3.2"/>
+      <text x="{leg_x + 44:.1f}" y="{leg_y + 88:.1f}" class="legend-text">Far: (80, 140, 140) cm</text>
     ''')
 
     svg.append('</svg>')
-
-    with open(filepath, 'w', encoding='utf-8') as f:
-        f.write('\n'.join(svg))
+    with open(filepath, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(svg))
     print(f"Generated: {filepath}")
 
 
