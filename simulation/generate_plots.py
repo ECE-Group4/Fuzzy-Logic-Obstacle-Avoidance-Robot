@@ -167,131 +167,145 @@ def create_membership_functions_svg(filepath: str):
 
 
 def create_flc_response_curve_svg(filepath: str):
-    width = 900
-    height = 520
-    margin_left = 80
-    margin_right = 80
-    margin_top = 70
-    margin_bottom = 80
+    width = 960
+    height = 540
+    margin_left = 85
+    margin_right = 105
+    margin_top = 80
+    margin_bottom = 76
 
     plot_width = width - margin_left - margin_right
     plot_height = height - margin_top - margin_bottom
 
     def x_to_px(d_cm: float) -> float:
-        return margin_left + (d_cm / 100.0) * plot_width
+        return margin_left + (d_cm / 200.0) * plot_width
 
     def y_to_px(pct: float) -> float:
         return margin_top + (1.0 - pct / 100.0) * plot_height
 
-    svg = []
-    svg.append(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">')
-    svg.append('<defs>')
-    svg.append('''
+    svg = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">',
+        '<defs>',
+        '''
       <style>
-        .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 22px; font-weight: bold; fill: #1e293b; text-anchor: middle; }
-        .subtitle { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 13px; fill: #64748b; text-anchor: middle; }
-        .axis-label { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 14px; font-weight: 600; fill: #334155; }
-        .tick-label { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; fill: #475569; text-anchor: middle; }
-        .y-tick-label { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; fill: #475569; text-anchor: end; }
-        .y2-tick-label { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; fill: #64748b; text-anchor: start; }
-        .legend-text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 13px; font-weight: 600; fill: #1e293b; }
+        .title { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 21px; font-weight: bold; fill: #0f172a; text-anchor: middle; }
+        .subtitle { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 12.5px; fill: #475569; text-anchor: middle; }
+        .axis-label { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 13.5px; font-weight: bold; fill: #1e293b; }
+        .tick-label { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 11.5px; fill: #475569; text-anchor: middle; }
+        .y-tick-label { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 11.5px; fill: #475569; text-anchor: end; }
+        .y2-tick-label { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 11px; fill: #475569; text-anchor: start; }
+        .legend-text { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 12px; font-weight: bold; fill: #1e293b; }
+        .pt-label { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 11px; font-weight: bold; fill: #312e81; text-anchor: middle; }
         .grid-line { stroke: #e2e8f0; stroke-width: 1; stroke-dasharray: 4,4; }
       </style>
       <linearGradient id="curveGrad" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#4f46e5" stop-opacity="0.30"/>
+        <stop offset="0%" stop-color="#4f46e5" stop-opacity="0.26"/>
         <stop offset="100%" stop-color="#4f46e5" stop-opacity="0.02"/>
       </linearGradient>
-    ''')
-    svg.append('</defs>')
+        ''',
+        '</defs>',
+        f'<rect width="{width}" height="{height}" fill="#ffffff"/>',
+        f'<rect x="{margin_left}" y="{margin_top}" width="{plot_width}" height="{plot_height}" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>',
+        f'<text x="{width/2}" y="32" class="title">Control Surface: Fuzzy Speed Output vs. Obstacle Distance</text>',
+        f'<text x="{width/2}" y="54" class="subtitle">Plateau-Free Continuous Fuzzy Deceleration (Slow=30%, Med=60%, Fast=100%) vs. Crisp Bang-Bang Step</text>',
+    ]
 
-    # Background
-    svg.append(f'<rect width="{width}" height="{height}" fill="#ffffff" rx="12"/>')
-    svg.append(f'<rect x="{margin_left}" y="{margin_top}" width="{plot_width}" height="{plot_height}" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>')
+    # Safety zone shading (d <= 20 cm)
+    safe_w = x_to_px(20) - x_to_px(0)
+    svg.append(f'<rect x="{margin_left}" y="{margin_top}" width="{safe_w:.1f}" height="{plot_height}" fill="#fecaca" opacity="0.55"/>')
+    svg.append(f'<text x="{margin_left + safe_w/2:.1f}" y="{margin_top + plot_height/2:.1f}" font-family="DejaVu Sans, Arial, sans-serif" font-size="11.5" font-weight="bold" fill="#991b1b" text-anchor="middle" transform="rotate(-90 {margin_left + safe_w/2:.1f} {margin_top + plot_height/2:.1f})">SAFETY STOP (d &#8804; 20 cm)</text>')
 
-    # Title & Subtitle
-    svg.append(f'<text x="{width/2}" y="32" class="title">Control Surface: Fuzzy Speed Output vs. Distance</text>')
-    svg.append(f'<text x="{width/2}" y="52" class="subtitle">Comparison: Smooth Fuzzy Controller vs. Abrupt Crisp Bang-Bang Control (with Safety Zone &lt; 10 cm)</text>')
-
-    # Grid & Ticks
-    for d in range(0, 101, 10):
+    # Grid & X ticks
+    for d in range(0, 201, 20):
         px = x_to_px(d)
-        svg.append(f'<line x1="{px}" y1="{margin_top}" x2="{px}" y2="{margin_top + plot_height}" class="grid-line"/>')
-        svg.append(f'<line x1="{px}" y1="{margin_top + plot_height}" x2="{px}" y2="{margin_top + plot_height + 6}" stroke="#475569" stroke-width="1.5"/>')
-        svg.append(f'<text x="{px}" y="{margin_top + plot_height + 22}" class="tick-label">{d}</text>')
+        svg.append(f'<line x1="{px:.1f}" y1="{margin_top}" x2="{px:.1f}" y2="{margin_top + plot_height}" class="grid-line"/>')
+        svg.append(f'<line x1="{px:.1f}" y1="{margin_top + plot_height}" x2="{px:.1f}" y2="{margin_top + plot_height + 6}" stroke="#475569" stroke-width="1.5"/>')
+        svg.append(f'<text x="{px:.1f}" y="{margin_top + plot_height + 22}" class="tick-label">{d}</text>')
 
-    # Y-Ticks (Speed % on Left, PWM on Right)
+    # Grid & Left/Right Y ticks (FIXED: explicit y2 on right ticks!)
     for pct in range(0, 101, 20):
         py = y_to_px(pct)
-        pwm = int(round(pct * 2.55))
-        svg.append(f'<line x1="{margin_left}" y1="{py}" x2="{margin_left + plot_width}" y2="{py}" class="grid-line"/>')
-        svg.append(f'<line x1="{margin_left - 6}" y1="{py}" x2="{margin_left}" y2="{py}" stroke="#475569" stroke-width="1.5"/>')
-        svg.append(f'<text x="{margin_left - 12}" y="{py + 4}" class="y-tick-label">{pct}%</text>')
-        # Right Axis PWM
-        svg.append(f'<line x1="{margin_left + plot_width}" y1="{py}" x2="{margin_left + plot_width + 6}" stroke="#64748b" stroke-width="1.5"/>')
-        svg.append(f'<text x="{margin_left + plot_width + 12}" y="{py + 4}" class="y2-tick-label">{pwm}</text>')
+        pwm8 = FuzzyLogicController.round_half_up((pct / 100.0) * 255.0)
+        pca12 = FuzzyLogicController.map_pwm8_to_pca12(pwm8)
+        svg.append(f'<line x1="{margin_left}" y1="{py:.1f}" x2="{margin_left + plot_width}" y2="{py:.1f}" class="grid-line"/>')
+        svg.append(f'<line x1="{margin_left - 6}" y1="{py:.1f}" x2="{margin_left}" y2="{py:.1f}" stroke="#475569" stroke-width="1.5"/>')
+        svg.append(f'<text x="{margin_left - 12}" y="{py + 4:.1f}" class="y-tick-label">{pct}%</text>')
 
-    # Axis Labels
-    svg.append(f'<text x="{margin_left + plot_width/2}" y="{height - 20}" class="axis-label" text-anchor="middle">Obstacle Distance d (cm)</text>')
-    svg.append(f'<text x="24" y="{margin_top + plot_height/2}" class="axis-label" text-anchor="middle" transform="rotate(-90 24 {margin_top + plot_height/2})">Motor Speed v (%)</text>')
-    svg.append(f'<text x="{width - 20}" y="{margin_top + plot_height/2}" class="axis-label" text-anchor="middle" transform="rotate(90 {width - 20} {margin_top + plot_height/2})">PWM Output (0 - 255)</text>')
+        rx = margin_left + plot_width
+        svg.append(f'<line x1="{rx}" y1="{py:.1f}" x2="{rx + 6}" y2="{py:.1f}" stroke="#475569" stroke-width="1.5"/>')
+        svg.append(f'<text x="{rx + 10}" y="{py + 4:.1f}" class="y2-tick-label">{pwm8} / {pca12}</text>')
 
-    # Safety Zone Shading (< 10 cm)
-    safe_w = x_to_px(10) - margin_left
-    svg.append(f'<rect x="{margin_left}" y="{margin_top}" width="{safe_w}" height="{plot_height}" fill="#fecaca" opacity="0.6"/>')
-    svg.append(f'<text x="{margin_left + safe_w/2}" y="{margin_top + plot_height/2 - 20}" font-size="12" font-weight="bold" fill="#991b1b" text-anchor="middle" transform="rotate(-90 {margin_left + safe_w/2} {margin_top + plot_height/2 - 20})">HARD SAFETY STOP</text>')
-    svg.append(f'<text x="{margin_left + safe_w/2}" y="{margin_top + plot_height - 15}" font-size="11" font-weight="bold" fill="#b91c1c" text-anchor="middle">&lt; 10 cm</text>')
+    # Axis labels
+    svg.append(f'<text x="{margin_left + plot_width/2:.1f}" y="{height - 20}" class="axis-label" text-anchor="middle">Obstacle Distance d (cm)</text>')
+    svg.append(f'<text x="26" y="{margin_top + plot_height/2:.1f}" class="axis-label" text-anchor="middle" transform="rotate(-90 26 {margin_top + plot_height/2:.1f})">Defuzzified Motor Speed v_out (%)</text>')
+    svg.append(f'<text x="{width - 16}" y="{margin_top + plot_height/2:.1f}" class="axis-label" text-anchor="middle" transform="rotate(90 {width - 16} {margin_top + plot_height/2:.1f})">PWM8 (0&#8211;255) / PCA12 (0&#8211;3200)</text>')
 
-    # Sample Points for Fuzzy Curve
-    fuzzy_points = []
-    # From 10 to 100 cm
-    for i in range(100, 1001):
-        d_val = i / 10.0
-        res = FuzzyLogicController.compute(d_val)
-        fuzzy_points.append((d_val, res.speed_percent))
+    # Sample fuzzy response curve across (20.1 .. 200.0 cm)
+    fuzzy_pts = []
+    for tenth in range(201, 2001, 5):
+        d_val = tenth / 10.0
+        r = FuzzyLogicController.compute(d_val)
+        fuzzy_pts.append((d_val, r.speed_percent))
+    if fuzzy_pts[-1][0] < 200.0:
+        fuzzy_pts.append((200.0, FuzzyLogicController.compute(200.0).speed_percent))
 
-    # Curve Polyline
-    pts_str = " ".join([f"{x_to_px(d):.1f},{y_to_px(sp):.1f}" for d, sp in fuzzy_points])
-    # Full polygon including safety baseline
-    poly_str = f"{x_to_px(0)},{y_to_px(0)} {x_to_px(10)},{y_to_px(0)} " + pts_str + f" {x_to_px(100)},{y_to_px(0)}"
-    svg.append(f'<polygon points="{poly_str}" fill="url(#curveGrad)"/>')
+    # Area fill under fuzzy curve
+    poly_pts = (
+        f"{x_to_px(0):.1f},{y_to_px(0):.1f} {x_to_px(20):.1f},{y_to_px(0):.1f} "
+        + " ".join(f"{x_to_px(d):.1f},{y_to_px(sp):.1f}" for d, sp in fuzzy_pts)
+        + f" {x_to_px(200):.1f},{y_to_px(0):.1f}"
+    )
+    svg.append(f'<polygon points="{poly_pts}" fill="url(#curveGrad)"/>')
 
-    # Crisp Step Curve (Bang-bang control: 0% < 20cm, 100% >= 20cm)
-    crisp_path = f"M {x_to_px(0)},{y_to_px(0)} L {x_to_px(20)},{y_to_px(0)} L {x_to_px(20)},{y_to_px(100)} L {x_to_px(100)},{y_to_px(100)}"
-    svg.append(f'<path d="{crisp_path}" fill="none" stroke="#ef4444" stroke-width="2.5" stroke-dasharray="6,6"/>')
+    # Crisp bang-bang reference curve (0% <= 20 cm, 100% > 20 cm)
+    crisp_path = (
+        f"M {x_to_px(0):.1f},{y_to_px(0):.1f} "
+        f"L {x_to_px(20):.1f},{y_to_px(0):.1f} "
+        f"L {x_to_px(20):.1f},{y_to_px(100):.1f} "
+        f"L {x_to_px(200):.1f},{y_to_px(100):.1f}"
+    )
+    svg.append(f'<path d="{crisp_path}" fill="none" stroke="#ef4444" stroke-width="2.4" stroke-dasharray="7,5"/>')
 
-    # Fuzzy Curve Line
-    svg.append(f'<path d="M {x_to_px(0)},{y_to_px(0)} L {x_to_px(10)},{y_to_px(0)} L ' + ' L '.join([f"{x_to_px(d):.1f},{y_to_px(sp):.1f}" for d, sp in fuzzy_points]) + '" fill="none" stroke="#4f46e5" stroke-width="3.5" stroke-linecap="round"/>')
+    # Fuzzy curve path
+    fuzzy_path = (
+        f"M {x_to_px(0):.1f},{y_to_px(0):.1f} "
+        f"L {x_to_px(20):.1f},{y_to_px(0):.1f} "
+        + " ".join(f"L {x_to_px(d):.1f},{y_to_px(sp):.1f}" for d, sp in fuzzy_pts)
+    )
+    svg.append(f'<path d="{fuzzy_path}" fill="none" stroke="#4f46e5" stroke-width="3.5" stroke-linecap="round"/>')
 
-    # Highlight Test Distances: 5, 20, 25, 35, 50, 70, 90 cm
-    test_d_list = [5.0, 20.0, 25.0, 35.0, 50.0, 70.0, 90.0]
-    for td in test_d_list:
+    # Key annotated test points (carefully offset to avoid curve & border overlap)
+    annotated_points = [
+        (25.0,  14,  18),
+        (50.0, -14, -14),
+        (80.0, -12, -14),
+        (110.0, -14, -14),
+        (140.0,   0,  22),
+        (180.0,   0,  22),
+    ]
+    for td, dx, dy in annotated_points:
         r = FuzzyLogicController.compute(td)
         px = x_to_px(td)
         py = y_to_px(r.speed_percent)
-        svg.append(f'<circle cx="{px}" cy="{py}" r="5" fill="#4f46e5" stroke="#ffffff" stroke-width="2"/>')
-        # Label
-        offset_y = -12 if td != 20 else 18
-        svg.append(f'<text x="{px}" y="{py + offset_y}" font-size="11" font-weight="bold" fill="#312e81" text-anchor="middle">{r.speed_percent:.1f}%</text>')
+        svg.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="5.2" fill="#4f46e5" stroke="#ffffff" stroke-width="2"/>')
+        svg.append(f'<text x="{px + dx:.1f}" y="{py + dy:.1f}" class="pt-label">{r.speed_percent:.1f}%</text>')
 
-    # Legend at bottom right
-    leg_x = width - margin_right - 350
-    leg_y = margin_top + plot_height - 110
+    # Legend in clean open bottom-right quadrant
+    leg_x = x_to_px(108)
+    leg_y = y_to_px(34)
     svg.append(f'''
-      <rect x="{leg_x}" y="{leg_y}" width="330" height="95" rx="8" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1" stroke-width="1"/>
-      <line x1="{leg_x + 15}" y1="{leg_y + 25}" x2="{leg_x + 50}" y2="{leg_y + 25}" stroke="#4f46e5" stroke-width="3.5"/>
-      <text x="{leg_x + 60}" y="{leg_y + 29}" class="legend-text">Fuzzy Logic Control (Smooth Deceleration)</text>
-      
-      <line x1="{leg_x + 15}" y1="{leg_y + 55}" x2="{leg_x + 50}" y2="{leg_y + 55}" stroke="#ef4444" stroke-width="2.5" stroke-dasharray="6,6"/>
-      <text x="{leg_x + 60}" y="{leg_y + 59}" class="legend-text">Crisp Bang-Bang Control (Jerky Step)</text>
-      
-      <rect x="{leg_x + 15}" y="{leg_y + 73}" width="35" height="12" fill="#fecaca" stroke="#b91c1c" stroke-width="1"/>
-      <text x="{leg_x + 60}" y="{leg_y + 83}" font-size="11" fill="#7f1d1d">Emergency Cutoff Zone (&lt; 10 cm)</text>
+      <rect x="{leg_x:.1f}" y="{leg_y:.1f}" width="340" height="104" rx="8" fill="#ffffff" fill-opacity="0.96" stroke="#cbd5e1" stroke-width="1.2"/>
+      <line x1="{leg_x + 14:.1f}" y1="{leg_y + 26:.1f}" x2="{leg_x + 48:.1f}" y2="{leg_y + 26:.1f}" stroke="#4f46e5" stroke-width="3.5"/>
+      <text x="{leg_x + 58:.1f}" y="{leg_y + 30:.1f}" class="legend-text">Fuzzy Logic Control (Smooth Ramp)</text>
+      <line x1="{leg_x + 14:.1f}" y1="{leg_y + 56:.1f}" x2="{leg_x + 48:.1f}" y2="{leg_y + 56:.1f}" stroke="#ef4444" stroke-width="2.4" stroke-dasharray="7,5"/>
+      <text x="{leg_x + 58:.1f}" y="{leg_y + 60:.1f}" class="legend-text">Crisp Bang-Bang Control (Abrupt Step)</text>
+      <rect x="{leg_x + 14:.1f}" y="{leg_y + 76:.1f}" width="34" height="14" fill="#fecaca" stroke="#b91c1c" stroke-width="1"/>
+      <text x="{leg_x + 58:.1f}" y="{leg_y + 87:.1f}" class="legend-text" fill="#7f1d1d">Safety Stop &amp; Evade Zone (d &#8804; 20 cm)</text>
     ''')
 
     svg.append('</svg>')
-
-    with open(filepath, 'w', encoding='utf-8') as f:
-        f.write('\n'.join(svg))
+    with open(filepath, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(svg))
     print(f"Generated: {filepath}")
 
 
