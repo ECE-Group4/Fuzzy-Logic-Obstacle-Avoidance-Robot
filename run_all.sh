@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
 set -e
 
-echo "=== Fuzzy Logic Robot Project: Build & Verification ==="
+echo "=== Fuzzy Logic Obstacle Avoidance Robot (KS0489 4WD): Build & Verification ==="
 echo ""
 
-# 1. Run Python model tests
-echo "[1/3] Testing Fuzzy Controller Model..."
+echo "[1/4] Running Python Fuzzy Controller Self-Tests..."
 python3 simulation/fuzzy_controller.py
 
-# 2. Generate membership and response plots
-echo "[2/3] Generating Membership and Control Surface Plots..."
-python3 simulation/generate_plots.py
-
-# 3. Print experimental results table
-echo "[3/3] Printing Experimental Results Table..."
-python3 simulation/robot_simulation.py --table
+echo ""
+echo "[2/4] Verifying C++ <-> Python Parity, Header Sync & Monotonicity..."
+python3 simulation/verify_parity.py
 
 echo ""
-echo "=== Done! All files generated and ready. ==="
+echo "[3/4] Generating Membership Functions, Speed Curve & Block Diagram..."
+python3 simulation/generate_plots.py
+
+echo ""
+echo "[4/4] Printing Expected Outputs Table..."
+python3 simulation/robot_simulation.py --table
+
+echo "=== Done! All code, parity checks, and plots verified. ==="

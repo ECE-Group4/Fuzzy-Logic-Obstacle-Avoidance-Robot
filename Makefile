@@ -9,20 +9,20 @@ plot:
 	@$(PYTHON) simulation/generate_plots.py
 
 sim:
-	@echo "Running simulation..."
+	@echo "Running simulation table..."
 	@$(PYTHON) simulation/robot_simulation.py --table
 
 demo:
-	@echo "Running demo approach simulation..."
+	@echo "Running obstacle approach & withdrawal demo..."
 	@$(PYTHON) simulation/robot_simulation.py --demo
 
 verify:
-	@echo "Verifying C++ <-> Python FLC parity and KS0489 obstacle trajectory..."
+	@echo "Verifying C++ <-> Python FLC parity, header sync, and plateau-free monotonicity..."
 	@$(PYTHON) simulation/verify_parity.py
 
 observe:
 	@echo "Observing live KS0489 hardware over /dev/ttyUSB0..."
-	@$(PYTHON) simulation/observe_live_hardware.py --port /dev/ttyUSB0 --frames 10 --test-commands
+	@$(PYTHON) simulation/observe_live_hardware.py --port /dev/ttyUSB0 --frames 20 --self-test
 
 clean:
 	@echo "Cleaning temporary files..."
@@ -30,10 +30,10 @@ clean:
 
 help:
 	@echo "Available targets:"
-	@echo "  make all     - Generate plots, run simulation, and verify C++/Python parity"
+	@echo "  make all     - Generate plots, print expected outputs table, and run full parity verification"
 	@echo "  make plot    - Generate SVG and PNG plots in images/"
-	@echo "  make sim     - Display experimental results table"
-	@echo "  make demo    - Run interactive terminal approach simulation"
-	@echo "  make verify  - Run C++ <-> Python parity & KS0489 trajectory checks"
-	@echo "  make observe - Run live hardware component & sensor check on /dev/ttyUSB0"
+	@echo "  make sim     - Display expected outputs table (10..200 cm)"
+	@echo "  make demo    - Run obstacle approach and withdrawal demo"
+	@echo "  make verify  - Run C++ <-> Python parity, header sync, and monotonicity checks"
+	@echo "  make observe - Monitor live KS0489 fuzzy telemetry & run MCU self-test on /dev/ttyUSB0"
 	@echo "  make clean   - Clean temporary pycache files"
