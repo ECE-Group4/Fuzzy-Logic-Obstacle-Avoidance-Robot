@@ -206,21 +206,54 @@ void splitFixed2(float val, int &whole, int &frac2) {
 // HC-SR04 ULTRASONIC ACQUISITION & 3-SAMPLE MEDIAN FILTER
 // =========================================================================================
 float measureDistanceRaw() {
+  // Recover stuck-HIGH ECHO pin (common on HC-SR04 clone boards after missed echoes)
+  if (digitalRead(ECHO_PIN) == HIGH) {
+    pinMode(ECHO_PIN, OUTPUT);
+    digitalWrite(ECHO_PIN, LOW);
+    delay(2);
+    pinMode(ECHO_PIN, INPUT);
+    delay(5);
+  }
+
   digitalWrite(TRIG_PIN, LOW);
   delayMicroseconds(3);
   digitalWrite(TRIG_PIN, HIGH);
   delayMicroseconds(10);
   digitalWrite(TRIG_PIN, LOW);
 
-  unsigned long duration = pulseIn(ECHO_PIN, HIGH, 25000);
+  unsigned long duration = pulseIn(ECHO_PIN, HIGH, 30000); // 30 ms timeout (~5.1 m)
   lastRawEchoUs = duration;
+
+  // Dropout protection: require 3 consecutive timeouts before declaring path clear (200 cm).
+  // Isolated 1-2 ping dropouts hold the last valid distance so the robot never surges into obstacles!
   if (duration == 0) {
-    lastRawDistCm = FuzzyLogicController::MAX_DISTANCE_CM;
+    if (timeoutStreak < 255) timeoutStreak++;
+    if (timeoutStreak >= 3) {
+      lastValidDistCm = FuzzyLogicController::MAX_DISTANCE_CM;
+      lastRawDistCm   = FuzzyLogicController::MAX_DISTANCE_CM;
+      return FuzzyLogicController::MAX_DISTANCE_CM;
+    }
+    lastRawDistCm = lastValidDistCm;
+    return lastValidDistCm;
+  }
+
+  timeoutStreak = 0;
+  float dist = (duration * 0.0343f) / 2.0f;
+
+  // Safety fix: very short echoes (< 2 cm) mean an object is right against the sensor,
+  // NOT a clear path! Clamp to 2.0 cm so the <= 20 cm safety stop triggers reliably.
+  if (dist < 2.0f) {
+    lastValidDistCm = 2.0f;
+    lastRawDistCm   = 2.0f;
+    return 2.0f;
+  }
+
+  if (dist > FuzzyLogicController::MAX_DISTANCE_CM) {
+    lastValidDistCm = FuzzyLogicController::MAX_DISTANCE_CM;
+    lastRawDistCm   = FuzzyLogicController::MAX_DISTANCE_CM;
     return FuzzyLogicController::MAX_DISTANCE_CM;
   }
-  float dist = (duration * 0.0343f) / 2.0f;
-  if (dist < 2.0f) dist = 2.0f;
-  if (dist > FuzzyLogicController::MAX_DISTANCE_CM) dist = FuzzyLogicController::MAX_DISTANCE_CM;
+
   lastValidDistCm = dist;
   lastRawDistCm   = dist;
   return dist;
