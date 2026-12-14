@@ -200,3 +200,119 @@ $$\text{PWM}_8 = \left\lfloor \frac{v_{\text{out}}}{100} \times 255 + 0.5 \right
 
 ---
 
+## 7. Firmware Operation & USB Serial Commands
+
+On power-up, the robot probes the KS0489 `PCA9685` at `0x47`, primes the 3-sample HC-SR04 median filter, prints a diagnostic summary, waits `2.0 s` with motors OFF, and starts **Autonomous Fuzzy Logic Mode** automatically (no Bluetooth or phone app required).
+
+### USB Serial Command Reference (`9600 baud`)
+
+| Command | Action |
+|---|---|
+| `A` / `a` | Enter **Autonomous Fuzzy Logic Mode** (default on boot) |
+| `P` / `p` / `S` / `s` / `0` | **Bench Pause / Emergency Stop** (motors OFF, live fuzzy sensor telemetry stays active) |
+| `E` / `e` | Toggle **Evade Mode** (`OFF` = Slow-and-Stop & Hold at `<= 20 cm`, `ON` = `800 ms` Stop → `320 ms` Reverse → `360 ms` Pivot Right) |
+| `W` / `w` | **Single-Wheel Polarity Test** (lift robot first; drives `M1 → M2 → M3 → M4` forward sequentially for `800 ms` each) |
+| `K` / `k` | Print **Hardware Diagnostic Report** (I²C bus devices, PCA9685 live channel PWM/DIR registers, HC-SR04 raw echo & median) |
+| `Z` / `z` | Print **12-Point On-MCU Fuzzy Verification Table** computed live on the ATmega328P |
+| `T` / `t` / `?` | Print a single verbose fuzzy inference line immediately |
+| `V` / `v` | Cycle telemetry rate (`VERBOSE 4 Hz` → `COMPACT 1 Hz` → `OFF`) |
+
+### Sample Live Serial Telemetry (`4 Hz`)
+
+```text
+d=140.0cm | MF[N=0.00 M=0.00 F=1.00] | Rules[R3(Far->100%)] | Out:100.0% PWM8=255 PCA12=3200 | AUTO_FUZZY
+d=110.0cm | MF[N=0.00 M=0.50 F=0.50] | Rules[R2(Med->60%) + R3(Far->100%)] | Out: 80.0% PWM8=204 PCA12=2560 | AUTO_FUZZY
+d= 50.0cm | MF[N=0.38 M=0.50 F=0.00] | Rules[R1(Near->30%) + R2(Med->60%)] | Out: 47.1% PWM8=120 PCA12=1505 | AUTO_FUZZY
+d=  4.7cm | MF[N=0.94 M=0.00 F=0.00] | Rules[SAFETY_STOP(<=20cm->0%)] | Out:  0.0% PWM8=  0 PCA12=   0 | AUTO_STOP
+```
+
+---
+
+## 8. Quickstart: Simulation, Parity, Build & Upload
+
+### 8.1 Run Full Python Tests, C++ Parity & Plot Regeneration
+
+```bash
+./run_all.sh
+# or using Make:
+make all      # Generates SVG/PNG plots, prints outputs table, runs 27/27 C++<->Python parity
+make demo     # Runs 24-step obstacle approach & withdrawal simulation
+make verify   # Runs header sync, C++<->Python parity, and monotonicity checks only
+```
+
+### 8.2 Compile & Upload Firmware to Arduino Uno R3
+
+> If a Bluetooth module is still physically plugged into the KS0489 `BT` header (`D0/D1`), remove it before uploading over USB.
+
+```bash
+# Compile for Arduino Uno R3
+arduino-cli compile --fqbn arduino:avr:uno firmware/keyes_robot_bluetooth_fuzzy
+
+# Upload and verify flash over USB
+arduino-cli upload --fqbn arduino:avr:uno -p /dev/ttyUSB0 --verify firmware/keyes_robot_bluetooth_fuzzy
+```
+
+*(Alternatively, open `firmware/keyes_robot_bluetooth_fuzzy/keyes_robot_bluetooth_fuzzy.ino` directly in Arduino IDE—its synced `FuzzyLogicController.h` copy sits in the same folder—select **Arduino Uno**, and click **Upload**.)*
+
+### 8.3 Live Hardware Verification & Bench Demonstration
+
+```bash
+# Live diagnostic ('K'), on-MCU self-test ('Z') vs Python, and 20 live telemetry frames:
+python3 simulation/observe_live_hardware.py --port /dev/ttyUSB0 --frames 20 --self-test
+
+# Or via Make:
+make observe
+
+# Bench mode (motors held OFF while moving an obstacle from 150 cm to 15 cm):
+python3 simulation/observe_live_hardware.py --port /dev/ttyUSB0 --bench --frames 30
+```
+
+---
+
+## 9. End-to-End Software & Live Hardware Verification
+
+### 9.1 Software & Mathematical Invariants (`python3 simulation/verify_parity.py`)
+
+| Check | Result |
+|---|---|
+| **Header Synchronization** (`firmware/include/FuzzyLogicController.h` vs sketch copy) | **PASS** (byte-identical) |
+| **C++ ↔ Python Exact Parity** (`27` distances across `0–200 cm`) | **PASS** (`27/27` exact match) |
+| **Mandatory Safety Cutoff** (`0–20 cm`) | **PASS** (`0.0%`, `PWM8=0`, `PCA12=0`, `isStopped=true`) |
+| **Strict Monotonicity** (`21–140 cm`, 1 cm steps) | **PASS** (zero flat plateaus) |
+
+### 9.2 Physical Hardware Verification (`2026-12-14`, Arduino Uno R3 + KS0489 on `/dev/ttyUSB0`)
+
+| Check | Live Observed Output | Status |
+|---|---|---|
+| **Firmware Build (`arduino:avr:uno`)** | `13,928 bytes (43%)` flash, `558 bytes (27%)` SRAM | **PASS** |
+| **Flash Upload & Verify** | `arduino-cli upload --verify -p /dev/ttyUSB0` | **PASS** |
+| **I²C PCA9685 Motor Driver** | `PCA9685 FOUND @ I2C 0x47` + `0x70` ALLCALL (`cap=3200`) | **PASS** |
+| **HC-SR04 Ultrasonic (`D12/D13`)** | Live echo `267 µs` (`4.6–4.8 cm`, `timeouts=0`) | **PASS** |
+| **ATmega328P Live Self-Test (`'Z'`)** | `15/15` MCU rows verified against Python (`0` mismatches) | **PASS** |
+| **Live Safety Cutoff (`d <= 20 cm`)** | Obstacle at `4.7 cm` held all 4 motor channels at `0` (`AUTO_STOP`) | **PASS** |
+
+Full verification tables and logs are recorded in [docs/VERIFICATION_REPORT.md](docs/VERIFICATION_REPORT.md).
+
+---
+
+## 10. Troubleshooting Guide
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| **Robot spins in place instead of going forward** | Mirrored left/right 4WD TT motor mounting polarity mismatch | Firmware sets `INVERT_M1_CH0 = true`, `INVERT_M2_CH2 = true`, `INVERT_M3_CH4 = false`, `INVERT_M4_CH6 = false`. Lift the robot and send `'W'` at `9600 baud` to inspect `M1–M4` individually, or rotate the motor's jumper pair 90° on the KS0489 shield. |
+| **Robot drives straight backward** | `CH0–3` and `CH4–7` plugged to opposite sides of chassis | Swap the 4 flags at the top of `keyes_robot_bluetooth_fuzzy.ino` (`CH0/CH2 = false`, `CH4/CH6 = true`) and re-upload. |
+| **Wheels do not move at all** | Shield power switch OFF, depleted 18650 pack, or obstacle within `<= 20 cm` | Check `K` diagnostic output: verify `PCA9685 FOUND @ I2C 0x47` and confirm `median > 20 cm`. |
+| **Robot stalls/hums at low speed** | Duty cycle below TT gearbox static friction | Keep `FuzzyLogicController::SPEED_SLOW = 30.0f` (`PWM8 >= 77`, `PCA12 >= 966`) and charge 18650 cells (`>= 7.4 V`). |
+| **HC-SR04 stuck at 0 cm or erratic spikes** | Clone HC-SR04 stuck-HIGH echo or < 60 ms ping rate | Firmware enforces `65 ms` pacing, stuck-HIGH pin reset, 3-sample median, and 3-timeout dropout protection. Check `D12 (TRIG)` / `D13 (ECHO)` header seating. |
+| **Upload fails (`avrdude: stk500_recv`)** | Serial port busy or BT module attached to `D0/D1` | Close Serial Monitor / `observe_live_hardware.py` and unplug anything on `D0/D1` before flashing. |
+
+---
+
+## 11. Documentation & Issue Tracker
+
+- **Full Practical Report:** [docs/LAB_REPORT.md](docs/LAB_REPORT.md) (and formatted Word copy: `EEE2420_Lab1_Fuzzy_Logic_Robot_Report_Revised.docx`)
+- **System Architecture & 6-Stage Pipeline:** [docs/SYSTEM_BLOCK_DIAGRAM.md](docs/SYSTEM_BLOCK_DIAGRAM.md)
+- **Hardware Wiring, Pinout & Jumpers:** [docs/WIRING_AND_SCHEMATICS.md](docs/WIRING_AND_SCHEMATICS.md)
+- **Parity & Live Hardware Verification Log:** [docs/VERIFICATION_REPORT.md](docs/VERIFICATION_REPORT.md)
+- **Hardware Diagnostic Scanner Sketch:** [firmware/robot_hardware_diagnostic_scanner/robot_hardware_diagnostic_scanner.ino](firmware/robot_hardware_diagnostic_scanner/robot_hardware_diagnostic_scanner.ino)
+- **GitHub Issues:** Tracked and resolved in the repository Issues tab (`#1`–`#21`), covering hardware discovery, plateau-free triangular FLC tuning, ultrasonic dropout hardening, standalone autonomous firmware, mirrored 4WD polarity fix, live hardware verification, and documentation updates.
