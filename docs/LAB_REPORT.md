@@ -133,3 +133,64 @@ $$\text{PWM}_8 = \left\lfloor \frac{v_{\text{out}}}{100} \times 255 + 0.5 \right
 
 ---
 
+## 5. Embedded Implementation
+
+The fuzzy controller is implemented in `firmware/include/FuzzyLogicController.h` and included directly by the main sketch `firmware/keyes_robot_bluetooth_fuzzy/keyes_robot_bluetooth_fuzzy.ino`.
+
+Key parts of the firmware:
+1. **Standalone Autonomous Boot Default (Bluetooth Disabled):** The robot boots directly into `MODE_AUTONOMOUS` after the 2-second hold with `<SoftwareSerial.h>` and manual Bluetooth code removed, reducing SRAM footprint to `558 bytes (27%)` and keeping hardware interrupts clean for ultrasonic timing.
+2. **Mirrored 4WD Motor Polarity Compensation:** Because the left (`M1/M2`, `CH0–CH3`) and right (`M3/M4`, `CH4–CH7`) TT gearmotors are mounted 180° opposite on the chassis, sending identical direction bits caused the robot to spin left in place. Per-channel invert flags (`INVERT_M1_CH0 = true`, `INVERT_M2_CH2 = true`, `INVERT_M3_CH4 = false`, `INVERT_M4_CH6 = false`) align all four wheels forward, and a `'W'` command tests each wheel sequentially.
+3. **Ultrasonic Noise Filtering & Dropout Safety:** The HC-SR04 is triggered every `65 ms` (exceeding its `60 ms` echo settling requirement) with automatic stuck-HIGH `ECHO` recovery, a `30 ms` `pulseIn()` timeout, a 3-sample median filter (`median3`), and 3-timeout dropout protection (holding the last valid distance across isolated missed pings). Echoes below `2 cm` clamp to `2.0 cm` so obstacles pressed against the sensor always trigger a stop.
+4. **Slow-and-Stop Default with Optional Non-Blocking Evade (`'E'`):** By default (`evadeEnabled = false`), the robot smoothly slows from `140 cm` to `21 cm` and halts cleanly at `d <= 20 cm` until the path clears. Sending `'E'` toggles a non-blocking evasive maneuver: full stop (`800 ms`), reverse (`320 ms` at `60%`), pivot right (`360 ms`), and fresh re-measurement.
+5. **Live Fuzzy Inference Telemetry (4 Hz):** Every `250 ms` over `9600 baud` USB serial, the Arduino outputs the current distance, membership values, fired rules, defuzzified speed, and PWM counts:
+   ```text
+   d= 50.0cm | MF[N=0.38 M=0.50 F=0.00] | Rules[R1(Near->30%) + R2(Med->60%)] | Out: 47.1% PWM8=120 PCA12=1505 | AUTO_FUZZY
+   ```
+   Sending `'P'` pauses the motors while keeping the live sensor trace running (useful for bench verification), `'W'` tests each wheel one by one, `'K'` reports I²C `PCA9685` + `HC-SR04` status, and `'Z'` prints a 12-point verification table computed directly on the ATmega328P (verified live on `/dev/ttyUSB0`: `15/15` rows matching Python with `0` mismatches).
+
+---
+
+## 6. Expected Outputs and Verification Results
+
+We cross-checked the C++ `FuzzyLogicController.h` header against the Python reference model (`simulation/fuzzy_controller.py`) using `simulation/verify_parity.py`. All 27 test distances matched to exact `PWM8` and `PCA12` values, and speed increased strictly at every centimeter from `21 cm` to `140 cm`.
+
+| Distance (cm) | $\mu_{\text{Near}}$ | $\mu_{\text{Med}}$ | $\mu_{\text{Far}}$ | Fired Rules | Speed (%) | PWM8 | PCA12 | Robot Behavior |
+|---:|---:|---:|---:|---|---:|---:|---:|---|
+| 10.0 | 0.875 | 0.000 | 0.000 | `SAFETY_STOP (d<=20cm)` | 0.0% | 0 | 0 | Stop, reverse, and pivot right |
+| 20.0 | 0.750 | 0.000 | 0.000 | `SAFETY_STOP (d<=20cm)` | 0.0% | 0 | 0 | Stop, reverse, and pivot right |
+| 25.0 | 0.688 | 0.083 | 0.000 | `R1(Near->30%) + R2(Med->60%)` | 33.2% | 85 | 1066 | Slow creep near obstacle |
+| 35.0 | 0.562 | 0.250 | 0.000 | `R1(Near->30%) + R2(Med->60%)` | 39.2% | 100 | 1254 | Smooth low-speed approach |
+| 50.0 | 0.375 | 0.500 | 0.000 | `R1(Near->30%) + R2(Med->60%)` | 47.1% | 120 | 1505 | Worked Example 1 (blended) |
+| 65.0 | 0.188 | 0.750 | 0.000 | `R1(Near->30%) + R2(Med->60%)` | 54.0% | 138 | 1731 | Decelerating toward slow zone |
+| 80.0 | 0.000 | 1.000 | 0.000 | `R2(Med->60%)` | 60.0% | 153 | 1920 | Medium cruising speed |
+| 95.0 | 0.000 | 0.750 | 0.250 | `R2(Med->60%) + R3(Far->100%)` | 70.0% | 179 | 2246 | Slowing from fast cruise |
+| 110.0 | 0.000 | 0.500 | 0.500 | `R2(Med->60%) + R3(Far->100%)` | 80.0% | 204 | 2560 | Worked Example 2 (blended) |
+| 125.0 | 0.000 | 0.250 | 0.750 | `R2(Med->60%) + R3(Far->100%)` | 90.0% | 230 | 2886 | High-speed approach |
+| 140.0 | 0.000 | 0.000 | 1.000 | `R3(Far->100%)` | 100.0% | 255 | 3200 | Full cruising speed |
+| 200.0 | 0.000 | 0.000 | 1.000 | `R3(Far->100%)` | 100.0% | 255 | 3200 | Full cruising speed (max range) |
+
+---
+
+## 7. Practical Observations and Limitations
+
+During laboratory floor trials at Kirinyaga University, we observed several real-world behaviors that shaped our final firmware:
+
+1. **Flat vs. Narrow Obstacles:** When approaching a flat wooden board or a person's shoe, the HC-SR04 returned steady readings, allowing the robot to decelerate smoothly and stop reliably around `20 cm` before reversing and turning. When approaching thin cylindrical steel stool legs, ultrasonic waves occasionally scattered away from the receiver until the wider wooden top entered the sensor's ~15° beam.
+2. **Echo Interference and Median Filtering:** Sampling faster than `60 ms` caused occasional false short readings from late reflections. Enforcing a `65 ms` ping interval and a 3-sample rolling median eliminated erratic twitching while keeping braking responsive.
+3. **Motor Stall Floor:** At PWM values below ~25%, the 4WD chassis could hum without moving on rough joints in the terrazzo floor. Setting the `Slow` consequent to `30%` (`PWM8 = 77`, `PCA12 = 966`) kept low-speed motion smooth and consistent.
+4. **Future Improvements:** Mounting the HC-SR04 on a scanning micro-servo (or adding left/right side ultrasonic or IR sensors) would allow the robot to inspect left and right clearance and use a two-input fuzzy controller for steering direction in addition to speed.
+
+---
+
+## 8. Conclusion
+
+We designed, verified, and implemented a triangular fuzzy logic speed controller on our Keyestudio KS0489 4WD Arduino robot. By overlapping the `Near (0, 0, 80)`, `Medium (20, 80, 140)`, and `Far (80, 140, 140)` triangular membership functions across the full deceleration band and combining them with weighted-average defuzzification (`30% / 60% / 100%`) and a `20 cm` safety stop, the robot slows down smoothly instead of braking abruptly. The GitHub firmware, Python simulation, verification suite, and live serial telemetry all share the exact same fuzzy parameters and match our calculations across all tested distances.
+
+---
+
+## 9. References
+
+1. Zadeh, L. A. (1965). Fuzzy sets. *Information and Control*, 8(3), 338–353.
+2. Ross, T. J. (2010). *Fuzzy Logic with Engineering Applications* (3rd ed.). Wiley.
+3. EEE 2420 Lecture 5 Notes: *Fuzzy Logic and Triangular/Trapezoidal Membership Functions*, Kirinyaga University.
+4. Keyestudio KS0489 4WD Mechanical Arm Smart Car Shield Documentation (PCA9685 + TB6612FNG).
