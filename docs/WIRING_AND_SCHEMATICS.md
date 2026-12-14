@@ -1,120 +1,72 @@
-# Hardware Wiring & Schematic Guide
+# Hardware Wiring and Schematic Guide (Keyestudio KS0489 4WD)
 
-This document provides complete, pin-by-pin hardware connection specifications for building the **Fuzzy Logic Obstacle Avoidance & Speed Regulating Robot** using an **Arduino Uno R3**.
+This guide documents the wiring and hardware configuration of our **Keyestudio KS0489 4WD Robot Car** running the Arduino Uno R3 fuzzy logic obstacle avoidance firmware (`firmware/keyes_robot_bluetooth_fuzzy/keyes_robot_bluetooth_fuzzy.ino`).
 
 ---
 
-## 1. System Components & Specifications
+## 1. Hardware Components
 
-| Component | Part / Model | Operating Voltage | Function |
+| Subsystem | Component | Power / Interface | Function |
 |---|---|---|---|
-| **Microcontroller** | Arduino Uno R3 / Nano (ATmega328P) | 5V Logic (7–12V via VIN / DC Jack) | 8-bit MCU running Fuzzy Logic Controller |
-| **Distance Sensor** | HC-SR04 Ultrasonic Module | 5V DC | Emits 40kHz ultrasound; measures 2 cm – 400 cm |
-| **Motor Driver** | L298N Dual H-Bridge | 5V Logic, 7.4–12V Motor VIN | Independent direction & PWM speed regulation |
-| **Drive Motors** | 2x TT Geared DC Motors (1:48) | 3V – 9V DC | Differential steering & forward propulsion |
-| **Power Source** | 2S (7.4V) Li-ion or 6x AA Pack | 7.4V – 9.0V | High-current power for motors and logic |
-| **Optional Bluetooth** | Keyes / Keyestudio HC-05 / HC-06 | 3.6V – 6V DC | Wireless remote control & telemetry |
+| **Microcontroller** | Arduino Uno R3 (ATmega328P) | 5 V regulated from KS0489 shield | Runs the HC-SR04 median filter and Fuzzy Logic Controller |
+| **Motor Driver Shield** | Keyestudio KS0489 4WD Shield | I2C (`A4 = SDA`, `A5 = SCL`) @ `0x47` | PCA9685 12-bit PWM controller driving dual TB6612FNG H-bridges |
+| **Ultrasonic Sensor** | HC-SR04 | 5 V, `TRIG = D12`, `ECHO = D13` | Measures obstacle distance (`2–200 cm`) using 40 kHz echoes |
+| **Drive Motors** | 4× 6 V TT DC Gearmotors (1:48) | PCA9685 `CH0–CH7` via 2-pin JST ports | 4WD differential skid-steer propulsion |
+| **Power Pack** | 2× 18650 Li-ion cells (2S) | 7.4 V nominal / 8.4 V full charge | Powers motors directly and supplies 5 V/3 A logic via onboard LM2596S |
+| **USB Serial Telemetry** | Arduino Uno USB UART (`CH340/CP2102`) | 5 V, `9600 baud` on `/dev/ttyUSB0` | Live 4 Hz fuzzy telemetry, diagnostics (`K`), self-test (`Z`), and wheel check (`W`) (Bluetooth disabled for standalone mode) |
 
 ---
 
-## 2. Arduino Uno / Nano Connection Pinout
+## 2. Keyestudio KS0489 Pinout and I2C Motor Mapping
 
-> [!IMPORTANT]
-> **Remove the two black jumper caps** from `ENA` and `ENB` on the L298N module before connecting Arduino pins 5 and 6! Leaving the jumpers on ties `ENA`/`ENB` permanently to 5V (100% speed), preventing PWM speed regulation.
+The KS0489 shield stacks directly onto the Arduino Uno R3 headers. Instead of consuming six digital pins for L298N control, it uses an onboard **PCA9685** I2C PWM controller at address **`0x47`** (with I2C ALLCALL `0x70`) to drive two **TB6612FNG** dual H-bridge ICs.
 
-| Arduino Uno Pin | L298N Motor Driver Pin | HC-SR04 Sensor Pin | Function / Description |
-|---|---|---|---|
-| **Pin 9** | — | `TRIG` | Ultrasonic trigger pulse (10 µs) |
-| **Pin 10** | — | `ECHO` | Ultrasonic pulse return time input |
-| **Pin 5** (PWM Timer0) | `ENA` (Jumper removed) | — | Left Motor PWM Speed Control |
-| **Pin 7** | `IN1` | — | Left Motor Direction Bit 1 |
-| **Pin 8** | `IN2` | — | Left Motor Direction Bit 2 |
-| **Pin 6** (PWM Timer0) | `ENB` (Jumper removed) | — | Right Motor PWM Speed Control |
-| **Pin 4** | `IN3` | — | Right Motor Direction Bit 1 |
-| **Pin 2** | `IN4` | — | Right Motor Direction Bit 2 |
-| **5V** | `5V` (Logic Supply) | `VCC` | 5V Power for sensor and L298N logic |
-| **GND** | `GND` | `GND` | **Common Ground** (Must connect to battery (-)) |
-
----
-
-## 3. Power Architecture & Grounding Rules
-
-```
-                      +-------------------+
-                      | 7.4V - 9.0V Pack  |
-                      +---------+---------+
-                                |
-                   +------------+------------+
-                   |                         |
-               (+) |                     (-) |
-                   v                         v
-         +-------------------+     +-------------------+
-         | L298N Motor VIN   |     | COMMON GROUND BUS | <---+
-         +-------------------+     +---------+---------+     |
-                   |                         |               |
-             Internal 7805                   |               |
-                   |                         |               |
-                   v (5V Logic)              |               |
-       +-----------+-----------+             |               |
-       |                       |             |               |
-       v                       v             v               |
-+--------------+       +--------------+  +-------+           |
-| HC-SR04 VCC  |       | Arduino 5V   |  | Logic |           |
-|              |       | (Pin 5V)     |  | GND   | ----------+
-+--------------+       +--------------+  +-------+
-```
-
-1. **Common Ground:** The negative terminal (-) of the battery pack, the GND of the L298N, the GND of the microcontroller, and the GND of the HC-SR04 **MUST** all be connected together. Without a common ground reference, the PWM signals float, causing jittery or unresponsive motors.
-2. **L298N 5V Regulator Jumper:**
-   - Keep the on-board 5V regulator jumper **ON** the L298N. Connect the L298N `5V` screw terminal directly to the Arduino's **`5V` pin** (NOT the `VIN` pin).
-3. **Soft-Start Power Delay:**
-   - The Arduino firmware incorporates a 2-second boot delay during which the motors stay completely OFF (`PWM = 0`). This prevents startup inrush current from causing an under-voltage brownout when operating on battery power.
-
----
-
-## 4. Keyes Bluetooth Module Wiring
-
-The **Keyes Bluetooth module** (HC-05 / HC-06) enables wireless remote steering and telemetry:
-
-```
-       Arduino Uno R3                   Keyes Bluetooth Module
-+--------------------------+          +------------------------+
-|                      5V  | -------> | VCC (3.6V - 6V DC)     |
-|                      GND | -------> | GND                    |
-|             Pin 3 (RX)   | <------- | TXD (Transmit data)    |
-|             Pin 11 (TX)  | --[1kΩ]--+ RXD (Receive data)     |
-|                          |          |   |                    |
-|                          |          |  [2kΩ]                 |
-|                          |          |   |                    |
-|                          |          +--GND (Level divider)   |
-+--------------------------+          +------------------------+
-```
-
-### Pin-to-Pin Connection Table:
-
-| Keyes Module Pin | Arduino Uno Pin | Description |
+| Signal / Channel | Pin / PCA9685 Channel | Function |
 |---|---|---|
-| **VCC** | **5V** | Power (Keyes breakout has onboard 3.3V LDO regulator) |
-| **GND** | **GND** | Common ground reference |
-| **TXD** | **Pin 3** | Keyes transmit $\rightarrow$ Arduino `SoftwareSerial` receive |
-| **RXD** | **Pin 11** | Arduino transmit $\rightarrow$ Keyes receive (via 1k/2k voltage divider) |
+| **I2C SDA** | Arduino `A4` | Serial data to PCA9685 (`0x47`) |
+| **I2C SCL** | Arduino `A5` | Serial clock to PCA9685 (`0x47`) |
+| **Motor M1 (Left Front)** | `CH0` (DIR), `CH1` (PWM) | `INVERT_M1_CH0 = true` (`CH0 = 0` Forward / `4095` Reverse); `CH1 = 0..3200` |
+| **Motor M2 (Left Rear)** | `CH2` (DIR), `CH3` (PWM) | `INVERT_M2_CH2 = true` (`CH2 = 0` Forward / `4095` Reverse); `CH3 = 0..3200` |
+| **Motor M3 (Right Front)** | `CH4` (DIR), `CH5` (PWM) | `INVERT_M3_CH4 = false` (`CH4 = 4095` Forward / `0` Reverse); `CH5 = 0..3200` |
+| **Motor M4 (Right Rear)** | `CH6` (DIR), `CH7` (PWM) | `INVERT_M4_CH6 = false` (`CH6 = 4095` Forward / `0` Reverse); `CH7 = 0..3200` |
+| **HC-SR04 TRIG** | Arduino `D12` | 10 µs ultrasonic trigger pulse |
+| **HC-SR04 ECHO** | Arduino `D13` | Echo pulse width input (`pulseIn`, 30 ms timeout + stuck-HIGH recovery) |
+| **USB Serial UART** | `D0 (RX)`, `D1 (TX)` | Live fuzzy telemetry and bench commands (`9600 baud`) |
 
-* **Default Baud Rate:** `9600 bps`
-* **Default Pairing PIN:** `1234` or `0000`
-
+> [!NOTE]
+> **Motor Direction Polarity & Jumpers:** Because the Left (`M1/M2`) and Right (`M3/M4`) TT gearmotors are mounted 180° mirrored on the 4WD chassis, sending identical polarity to all 4 channels causes the robot to spin in place. The firmware sets `INVERT_M1_CH0 = true` and `INVERT_M2_CH2 = true` so all 4 wheels drive forward together. You can verify each wheel individually by sending `'W'` over Serial Monitor (`9600 baud`), or adjust direction in hardware by rotating the motor port's jumper pair 90° (horizontal ↔ vertical) on the KS0489 shield.
 
 ---
 
-## 5. Keyestudio KS0489 4WD TB6612 Shield (PCA9685 @ I2C `0x47`)
+## 3. Power Distribution and Motor Protection
 
-When building on the **Keyestudio 4WD Mechanical Arm Smart Car** with the **KS0489 Motor Driver Shield** (`firmware/keyes_robot_bluetooth_fuzzy`), all 4 DC motors are driven over I²C (`SDA=A4`, `SCL=A5`) through the onboard **PCA9685** 12-bit PWM controller at I²C address **`0x47`**:
+```text
+  [2x 18650 Battery Pack (7.4V - 8.4V)]
+                  |
+        (Shield Power Switch)
+                  |
+       +----------+----------+
+       |                     |
+       v                     v
+[Dual TB6612FNG VM]   [LM2596S 5V Buck]
+  (4x TT Motors,         |
+   PWM capped at         +---> Arduino Uno 5V Rail
+   3200 / 4095)          +---> HC-SR04 VCC (5V)
+                         +---> PCA9685 Logic (5V)
+                         +---> Optional BT Header (5V)
+```
 
-| Subsystem | Interface / Pin | Details |
+1. **PWM Voltage Cap (`3200 / 4095`):** Because two freshly charged 18650 cells supply ~8.4 V to 6 V-rated TT gearmotors, `FuzzyLogicController::PCA_MAX_MOTOR_PWM` caps the 12-bit duty cycle at `3200` (~78.1%), keeping average motor voltage within safe limits.
+2. **2-Second Boot Hold:** On power-up, the firmware keeps all 8 PCA9685 motor channels at `0` for 2 seconds so the battery rail stabilizes and the operator can set the robot on the floor safely before autonomous motion begins.
+3. **USB Flashing Rule:** Always unplug the Bluetooth module from the shield `BT` header (`D0/D1`) before uploading new firmware over USB, because both share the ATmega328P hardware UART.
+
+---
+
+## 4. Direct TB6612 Fallback Wiring
+
+If the sketch is tested on a Keyestudio shield without an I2C PCA9685 chip, `setup()` detects the absence of `0x47` and `0x40` and falls back automatically to direct digital TB6612 control:
+
+| Side | Direction Pin | PWM Pin |
 |---|---|---|
-| **PCA9685 PWM Driver** | `A4 (SDA)`, `A5 (SCL)` @ `0x47` | Controls dual TB6612FNG bridges + 8 servo channels (`CH8–CH15`) |
-| **Left Motors (`M1`, `M2`)** | `CH0/CH1`, `CH2/CH3` | Even = Direction (`4095` Fwd / `0` Rev), Odd = 12-bit PWM (`0–3200`) |
-| **Right Motors (`M3`, `M4`)** | `CH4/CH5`, `CH6/CH7` | Even = Direction (`4095` Fwd / `0` Rev), Odd = 12-bit PWM (`0–3200`) |
-| **Direction Jumpers** | Red / Blue Jumper Caps | Flip horizontal ↔ vertical to invert an individual wheel's spin direction |
-| **HC-SR04 Ultrasonic** | `D12 (TRIG)`, `D13 (ECHO)` | Plugged into shield 4-pin PH2.0 header (`VCC=5V`, `GND=G`) |
-| **Keyes Bluetooth** | Shield `BT` Header (`D0/D1`) | `9600 baud` (`TXD→RX`, `RXD→TX`); unplug while flashing over USB |
-| **Power Rail** | 2x 18650 (7.4V–8.4V) + Slide Switch | Onboard `LM2596S-5.0` steps down to 5V/3A for logic & servos |
+| Left Motors | `D4` (`ML_CTRL`) | `D5` (`ML_PWM`) |
+| Right Motors | `D2` (`MR_CTRL`) | `D6` (`MR_PWM`) |
