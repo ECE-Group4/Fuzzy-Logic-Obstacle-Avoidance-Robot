@@ -166,7 +166,7 @@ enum TelemetryMode {
 
 RobotMode     currentMode   = MODE_AUTONOMOUS;
 TelemetryMode telemetryMode = TEL_VERBOSE;
-bool          evadeEnabled  = true; // Default false: clean slow-and-stop & hold at <= 20 cm ('E' toggles evade)
+bool          evadeEnabled  = false; // Default false: clean slow-and-stop & hold at <= 20 cm ('E' toggles evade)
 
 // Autonomous State Machine (non-blocking)
 enum AutoState {
