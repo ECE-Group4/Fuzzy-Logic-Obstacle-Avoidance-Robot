@@ -124,8 +124,8 @@ const int ECHO_PIN = 13;
 // If the robot drives straight BACKWARD after this, swap true/false across left & right:
 //   INVERT_M1_CH0 = false, INVERT_M2_CH2 = false, INVERT_M3_CH4 = true, INVERT_M4_CH6 = true.
 // Send 'W' over Serial Monitor (9600 baud) with wheels lifted to verify each motor one by one.
-const bool INVERT_M1_CH0 = false;   // Left Front  (PCA9685 CH0/CH1)
-const bool INVERT_M2_CH2 = false;   // Left Rear   (PCA9685 CH2/CH3)
+const bool INVERT_M1_CH0 = true;   // Left Front  (PCA9685 CH0/CH1)
+const bool INVERT_M2_CH2 = true;   // Left Rear   (PCA9685 CH2/CH3)
 const bool INVERT_M3_CH4 = false;  // Right Front (PCA9685 CH4/CH5)
 const bool INVERT_M4_CH6 = false;  // Right Rear  (PCA9685 CH6/CH7)
 
@@ -350,6 +350,53 @@ void txPrint(unsigned int v)                 { Serial.print(v); }
 void txPrint(unsigned long v)                { Serial.print(v); }
 void txPrintln()                             { Serial.println(); }
 
+// Single-wheel polarity test ('W'): runs M1..M4 forward one at a time (lift robot first!)
+void runWheelDirectionTest() {
+  car_stop();
+  currentMode = MODE_BENCH_TEST;
+  txPrintln(F("=== WHEEL FORWARD POLARITY TEST (M1..M4 one by one) ==="));
+  if (!usePCA9685) {
+    txPrintln(F("Testing LEFT (D4/D5) forward..."));
+    driveMotors(true, 130, true, 0);
+    delay(800);
+    car_stop();
+    delay(300);
+    txPrintln(F("Testing RIGHT (D2/D6) forward..."));
+    driveMotors(true, 0, true, 130);
+    delay(800);
+    car_stop();
+    txPrintln(F("=== DONE (paused; send 'A' to resume autonomous) ==="));
+    return;
+  }
+
+  const uint8_t dirCh[4]  = {0, 2, 4, 6};
+  const uint8_t pwmCh[4]  = {1, 3, 5, 7};
+  const bool    inv[4]    = {INVERT_M1_CH0, INVERT_M2_CH2, INVERT_M3_CH4, INVERT_M4_CH6};
+  const uint16_t testPwm  = FuzzyLogicController::mapPwm8ToPca12(130);
+
+  for (uint8_t i = 0; i < 4; i++) {
+    txPrint(F("Motor M"));
+    txPrint((int)(i + 1));
+    txPrint(F(" (CH"));
+    txPrint((int)dirCh[i]);
+    txPrint(F("/CH"));
+    txPrint((int)pwmCh[i]);
+    txPrint(F(", invert="));
+    txPrint(inv[i] ? F("true") : F("false"));
+    txPrintln(F(") -> FORWARD"));
+    pcaSetPinFull(dirCh[i], true != inv[i]);
+    pcaSetPWM(pwmCh[i], 0, testPwm);
+    delay(800);
+    pcaSetPWM(dirCh[i], 0, 0);
+    pcaSetPWM(pwmCh[i], 0, 0);
+    delay(350);
+  }
+  lastLeftPwm8  = -1;
+  lastRightPwm8 = -1;
+  car_stop();
+  txPrintln(F("=== DONE (paused; send 'A' to resume autonomous) ==="));
+}
+
 void txPrintPadded(unsigned int val, uint8_t width) {
   unsigned int limit = 1;
   for (uint8_t i = 1; i < width; i++) limit *= 10;
@@ -540,6 +587,10 @@ void processCommand(char cmd) {
       currentMode = MODE_BENCH_TEST;
       car_stop();
       txPrintln(F("MODE:BENCH_PAUSE (Motors OFF, live fuzzy telemetry ON)"));
+      break;
+
+    case 'W': case 'w':
+      runWheelDirectionTest();
       break;
 
     case 'T': case 't': case '?':
